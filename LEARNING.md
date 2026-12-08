@@ -1,0 +1,46 @@
+# Learning log: Week 1, backend foundations
+
+One entry per piece, in my own words. The Quotes API pieces link to the detailed log in [`quotes/quotes-api/LEARNING.md`](quotes/quotes-api/LEARNING.md).
+
+Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/thinkschool) (Day 1 pieces 1–5) and [ShreyasNimase/Quotes](https://github.com/ShreyasNimase/Quotes) (Quotes API). Both are now imported into this repo.
+
+## Day 1 Piece 1: Tools check
+
+- Done: installed and checked .NET SDK 10, Node.js 24, Git, Angular CLI and Claude Code. Notes are in [`Day1/piece1-tools-check/notes.md`](Day1/piece1-tools-check/notes.md).
+- Learned: a version command (`dotnet --version`, `node --version`) is the quickest proof that a tool is installed and on PATH. Most "command not found" problems are a missing PATH entry or a terminal opened before the install.
+
+## Day 1 Piece 2: Hello in two languages
+
+- Done: hello world in C# ([`hello-cs`](Day1/piece2-hello/hello-cs)) and TypeScript ([`hello-ts`](Day1/piece2-hello/hello-ts)).
+- Learned: Node 24 runs `.ts` files directly, but it only strips the types and doesn't check them. `const n: number = "x"` still runs. Only `npx tsc --noEmit` catches the error. In C#, the compiler refuses to build that code at all.
+
+## Day 1 Piece 3: Stand up an ASP.NET Core 10 minimal API
+
+- Done: the Quotes API, built in 7 stages: endpoints, validation, EF Core + SQLite, repository + DI, async + cancellation + logging, and a global error handler.
+- Learned: see Stages 1–7 in [`quotes/quotes-api/LEARNING.md`](quotes/quotes-api/LEARNING.md). In short: 400 for caller mistakes and 500 for ours, migrations keep the schema in Git, endpoints depend on interfaces, and `Program.cs` stays short with extension methods.
+
+## Day 1 Piece 4: Refactor a god-method controller
+
+- Done: took an AI-generated `OrderController` with everything in one `Post` method and split it into controller, service and repository layers. I listed every smell first in [`REFACTOR_NOTES.md`](Day1/piece4-god-controller/REFACTOR_NOTES.md), then wrote a failing integration test and CI before changing code.
+- Learned: find and write down the bugs before refactoring (an off-by-one stock check, a null address, the quantity limit checked before merging lines). Empty `catch` blocks hide real failures, and one can even return 201 for an order that wasn't saved. Sync EF calls and a missing `CancellationToken` waste threads. A test that fails first proves the refactor fixed something.
+
+## Day 1 Piece 5: Real AI-assisted work, not toys
+
+- Done: used Claude Code to replace the coupon `switch` with a strategy pattern (`ICoupon` with one class per coupon), and Copilot for the tests. Reflection is in [`AI_REFLECTION.md`](Day1/piece5-ai-assisted/AI_REFLECTION.md).
+- Learned: a new coupon is now a new class, not an edit to the service. AI output needs checking: Copilot invented error messages, and its stock test hit the quantity limit first, so it never actually tested stock. Unit tests that build classes by hand can miss a missing DI registration, so one test should go through the real API.
+
+## Day 1 Piece 6: Entities, value objects, aggregate roots
+
+- Learned: an entity has an identity, a value object is equal by its values, and an aggregate root guards the rules for its whole group. Details are in the Quotes log, applied in piece 7.
+
+## Day 1 Piece 7: Build a real aggregate
+
+- Done: `Collection` aggregate in the Quotes API, with its rules inside the class, EF owned types, and `DomainException` mapped to 400. Details are in the Quotes log.
+
+## Day 2 Piece 1: Dependency injection at depth
+
+- Done: `IClock`, the three lifetimes (singleton clock, scoped repositories, transient validator) and the first integration test with a fake clock. Details are in the Quotes log.
+
+## Day 2 Piece 2: async/await with cancellation through layers
+
+- Done: checked that the token flows endpoint → repository → EF Core, client aborts now return 499, and a test cancels a request partway through and checks that nothing was saved. Details, including the four async traps, are in the Quotes log.

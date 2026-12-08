@@ -13,28 +13,32 @@ public class GlobalExceptionHandler : IExceptionHandler
         _logger = logger;
     }
 
-
-    public async ValueTask<bool> 
-    TryHandleAsync(
+    public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         if (exception is DomainException)
-{
-    httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-    await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
-    {
-        Status = StatusCodes.Status400BadRequest,
-        Title = "Business rule violated",
-        Detail = exception.Message
-    }, options: null, contentType: "application/problem+json", cancellationToken);
-    return true;
-}
-        if (exception is OperationCanceledException)
         {
-            _logger.LogInformation("Request cancelled: {Method} {Path}",
-                httpContext.Request.Method, httpContext.Request.Path);
+            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Business rule violated",
+                Detail = exception.Message
+            }, options: null, contentType: "application/problem+json", cancellationToken);
             return true;
         }
+
+        // The client went away: not a server error. Record 499 for logs/metrics.
+        // (Since .NET 8, UseExceptionHandler usually handles this case before we get here.)
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogInformation("Request cancelled by client: {Method} {Path}",
+                httpContext.Request.Method, httpContext.Request.Path);
+            httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return true;
+        }
+
+        // Any other OperationCanceledException (e.g. our own timeout) is a real failure: fall through to 500.
 
         _logger.LogError(exception, "Unhandled exception on {Method} {Path}",
             httpContext.Request.Method, httpContext.Request.Path);
