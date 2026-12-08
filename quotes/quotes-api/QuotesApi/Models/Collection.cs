@@ -34,5 +34,9 @@ public sealed class Collection
         _items.Add(new CollectionItem(quoteId, addedAt.UtcDateTime));
     }
 
-    public bool RemoveItem(int quoteId) => _items.RemoveAll(i => i.QuoteId == quoteId) > 0;
+    public void RemoveItem(int quoteId)
+    {
+        if (_items.RemoveAll(i => i.QuoteId == quoteId) == 0)
+            throw new DomainException($"Quote {quoteId} is not in this collection.");
+    }
 }
