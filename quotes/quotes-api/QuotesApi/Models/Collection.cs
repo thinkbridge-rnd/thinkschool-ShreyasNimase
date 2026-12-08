@@ -1,0 +1,38 @@
+namespace QuotesApi.Models;
+
+public sealed class Collection
+{
+    private const int MaxItems = 50;
+    private readonly List<CollectionItem> _items = [];
+
+    private Collection() { }   // used by EF Core
+
+    public Collection(string? name, string? ownerId)
+    {
+        name = name?.Trim() ?? "";
+        if (name.Length < 3 || name.Length > 80)
+            throw new DomainException("Name must be 3 to 80 characters.");
+        if (string.IsNullOrWhiteSpace(ownerId))
+            throw new DomainException("OwnerId is required.");
+
+        Name = name;
+        OwnerId = ownerId.Trim();
+    }
+
+    public int Id { get; private set; }
+    public string Name { get; private set; } = "";
+    public string OwnerId { get; private set; } = "";
+    public IReadOnlyList<CollectionItem> Items => _items.AsReadOnly();
+
+    public void AddItem(int quoteId,DateTimeOffset addedAt)
+    {
+        if (_items.Any(i => i.QuoteId == quoteId))
+            throw new DomainException($"Quote {quoteId} is already in this collection.");
+        if (_items.Count >= MaxItems)
+            throw new DomainException($"A collection can hold at most {MaxItems} quotes.");
+
+        _items.Add(new CollectionItem(quoteId, addedAt.UtcDateTime));
+    }
+
+    public bool RemoveItem(int quoteId) => _items.RemoveAll(i => i.QuoteId == quoteId) > 0;
+}
