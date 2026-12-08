@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -20,20 +21,21 @@ public class ClockTests
     public async Task CreateQuote_StampsTimeFromClock()
     {
         var fixedNow = new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.Zero);
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.db");
 
-        await using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("ConnectionStrings:Quotes", $"Data Source={dbPath};Pooling=False");
-                builder.ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<IClock>();
-                    services.AddSingleton<IClock>(new FakeClock(fixedNow));
-                });
-            });
+        await using var factory = TestAuth.CreateFactory(services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(new FakeClock(fixedNow));
+        });
 
-        var response = await factory.CreateClient().PostAsJsonAsync(
+        // POST is locked now, so log in first. The token is minted with the real clock:
+        // a 2030 token would be "not valid yet" today.
+        var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "pw-ada");
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", TestAuth.MintToken(factory.Services, user));
+
+        var response = await client.PostAsJsonAsync(
             "/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
         response.EnsureSuccessStatusCode();
 

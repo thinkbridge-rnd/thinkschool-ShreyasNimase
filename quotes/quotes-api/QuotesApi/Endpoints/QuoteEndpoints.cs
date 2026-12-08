@@ -37,13 +37,13 @@ public static class QuoteEndpoints
 
     var quote = await repo.AddAsync(result.Quote!, ct);
     return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
-});
+}).RequireAuthorization();
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
             return deleted ? Results.NoContent() : Results.NotFound();
-        });
+        }).RequireAuthorization();
 
         return app;
     }

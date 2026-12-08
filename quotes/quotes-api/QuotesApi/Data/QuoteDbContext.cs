@@ -13,6 +13,8 @@ public class QuoteDbContext : DbContext
 
     public DbSet<Collection> Collections => Set<Collection>();
 
+    public DbSet<User> Users => Set<User>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Quote>(entity =>
@@ -32,5 +34,12 @@ public class QuoteDbContext : DbContext
         items.HasKey("CollectionId", nameof(CollectionItem.QuoteId));
     });
 });
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength).IsRequired();
+            entity.HasIndex(u => u.Email).IsUnique();          // one account per email, enforced by the database
+            entity.Property(u => u.PasswordHash).IsRequired();
+        });
     }
 }
