@@ -1,12 +1,13 @@
-using System.Globalization;
 using OrdersApi.Contracts;
 using OrdersApi.Models;
 using OrdersApi.Repositories;
+using OrdersApi.Services.Coupons;
 
 namespace OrdersApi.Services;
 
 public sealed class OrderService(
     IOrderRepository repository,
+    IEnumerable<ICoupon> coupons,
     IAuditLog auditLog,
     TimeProvider timeProvider,
     ILogger<OrderService> logger) : IOrderService
@@ -274,39 +275,19 @@ public sealed class OrderService(
     private async Task<(decimal Discount, bool FreeShipping, string? Error)> ApplyCouponAsync(
         string? coupon, decimal subtotal, string email, CancellationToken cancellationToken)
     {
-        switch (coupon)
+        if (coupon is null)
         {
-            case null:
-                return (0m, false, null);
-
-            case CouponCodes.Save10:
-                return subtotal < OrderPricing.Save10MinimumSubtotal
-                    ? (0m, false, $"{CouponCodes.Save10} requires a subtotal of at least {OrderPricing.Save10MinimumSubtotal}")
-                    : (Math.Round(subtotal * OrderPricing.Save10Rate, 2), false, null);
-
-            case CouponCodes.Welcome5:
-                return await repository.CustomerHasOrdersAsync(email, cancellationToken)
-                    ? (0m, false, $"{CouponCodes.Welcome5} is only valid on a first order")
-                    : (OrderPricing.Welcome5Amount, false, null);
-
-            case CouponCodes.FreeShip:
-                return (0m, true, null);
-
-            case not null when coupon.StartsWith(CouponCodes.PromoPrefix, StringComparison.Ordinal):
-                if (!DateTime.TryParseExact(coupon[CouponCodes.PromoPrefix.Length..], CouponCodes.PromoDateFormat,
-                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry))
-                {
-                    return (0m, false, "Promo code is invalid");
-                }
-                if (expiry < timeProvider.GetUtcNow().UtcDateTime.Date)
-                {
-                    return (0m, false, "Promo code has expired");
-                }
-                return (Math.Round(subtotal * OrderPricing.PromoRate, 2), false, null);
-
-            default:
-                return (0m, false, "Invalid coupon code");
+            return (0m, false, null);
         }
+
+        var rule = coupons.FirstOrDefault(c => c.Matches(coupon));
+        if (rule is null)
+        {
+            return (0m, false, "Invalid coupon code");
+        }
+
+        var result = await rule.ApplyAsync(coupon, subtotal, email, cancellationToken);
+        return (result.Discount, result.FreeShipping, result.Error);
     }
 
     private static OrderResponse ToResponse(Order order) => new(

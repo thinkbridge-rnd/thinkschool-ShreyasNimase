@@ -3,6 +3,7 @@ using OrdersApi.Data;
 using OrdersApi.Models;
 using OrdersApi.Repositories;
 using OrdersApi.Services;
+using OrdersApi.Services.Coupons;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +11,10 @@ var connectionString = builder.Configuration.GetConnectionString("Orders") ?? "D
 
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddScoped<IOrderRepository, EfOrderRepository>();
+builder.Services.AddScoped<ICoupon, Save10Coupon>();
+builder.Services.AddScoped<ICoupon, Welcome5Coupon>();
+builder.Services.AddScoped<ICoupon, FreeShipCoupon>();
+builder.Services.AddScoped<ICoupon, PromoCoupon>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddSingleton<IAuditLog, FileAuditLog>();
 builder.Services.AddSingleton(TimeProvider.System);
