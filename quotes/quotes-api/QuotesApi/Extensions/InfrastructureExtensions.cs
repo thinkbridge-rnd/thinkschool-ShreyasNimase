@@ -3,7 +3,6 @@ using QuotesApi.Data;
 using QuotesApi.Middleware;
 using QuotesApi.Repositories;
 using QuotesApi.Time;
-using QuotesApi.Validation;
 
 namespace QuotesApi.Extensions;
 
@@ -21,7 +20,6 @@ public static class InfrastructureExtensions
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
         services.AddSingleton<IClock, SystemClock>();            // stateless, shared by all
-        services.AddTransient<IQuoteValidator, QuoteValidator>(); // cheap, new each time
 
         return services;
     }
