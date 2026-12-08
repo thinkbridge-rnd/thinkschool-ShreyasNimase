@@ -36,7 +36,8 @@ public static class CollectionEndpoints
             ICollectionRepository repo, CancellationToken ct) =>
         {
             var collection = await repo.GetByIdAsync(id, ct);
-            if (collection is null || !collection.RemoveItem(quoteId)) return Results.NotFound();
+            if (collection is null) return Results.NotFound();
+            collection.RemoveItem(quoteId);
 
             await repo.UpdateAsync(collection, ct);
             return Results.NoContent();
