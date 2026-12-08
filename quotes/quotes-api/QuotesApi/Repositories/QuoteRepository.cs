@@ -50,10 +50,10 @@ public class QuoteRepository : IQuoteRepository
             return false;
         }
 
-        _db.Quotes.Remove(quote);
+        quote.Delete();   // soft delete: the row stays, IsDeleted = true
         await _db.SaveChangesAsync(ct);
 
-        _logger.LogInformation("Deleted quote {QuoteId}", id);
+        _logger.LogInformation("Soft-deleted quote {QuoteId}", id);
         return true;
     }
 }

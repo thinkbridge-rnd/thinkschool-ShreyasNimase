@@ -17,8 +17,9 @@ public class QuoteDbContext : DbContext
     {
         modelBuilder.Entity<Quote>(entity =>
         {
-            entity.Property(q => q.Author).HasMaxLength(100).IsRequired();
-            entity.Property(q => q.Text).HasMaxLength(1000).IsRequired();
+            entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
+            entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
+            entity.HasQueryFilter(q => !q.IsDeleted);   // deleted quotes are hidden from every query
         });
 
         modelBuilder.Entity<Collection>(entity =>

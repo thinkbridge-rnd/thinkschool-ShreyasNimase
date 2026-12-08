@@ -1,7 +1,6 @@
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
-using QuotesApi.Validation;
 using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
@@ -30,17 +29,13 @@ public static class QuoteEndpoints
         });
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
-    IQuoteValidator validator, IClock clock, CancellationToken ct) =>
+    IClock clock, CancellationToken ct) =>
 {
-    var errors = validator.Validate(request);
-    if (errors.Count > 0) return Results.ValidationProblem(errors);
+    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime);
+    if (result.Error is not null)
+        return Results.Problem(title: "Business rule violated", detail: result.Error, statusCode: 400);
 
-    var quote = await repo.AddAsync(new Quote
-    {
-        Author = request.Author!.Trim(),
-        Text = request.Text!.Trim(),
-        CreatedAtUtc = clock.UtcNow.UtcDateTime
-    }, ct);
+    var quote = await repo.AddAsync(result.Quote!, ct);
     return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
 });
 
