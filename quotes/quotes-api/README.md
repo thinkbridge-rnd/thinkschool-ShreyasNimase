@@ -262,7 +262,7 @@ Covered by `AuthorizationTests` (read-only scope, no scope, own quote, someone
 else's quote, missing quote), `EntraAuthTests` (`scp` without write gives `403`;
 `"quotes.read quotes.write"` gives `201`), `CollectionAuthorizationTests` (401/403/2xx
 for collections, owner taken from the token, missing collection gives `404`) and
-`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs all three test
+`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs all four test
 projects on every push and pull request that touches `quotes/`, with no secrets
 (see [Tests](#tests)).
 
@@ -284,18 +284,20 @@ curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $
 
 ## Tests
 
-Three test projects, run in this order by CI (fastest first, the testing pyramid):
+Four test projects, run in this order by CI (fastest first, the testing pyramid):
 
 | Project                  | Kind        | What it tests                                                       | Tools                                  |
 | ------------------------ | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
 | `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
 | `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
+| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:` |
 
 ```
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
+dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"
 ```
 
 Conventions in `Quotes.Tests.Unit`:
@@ -305,6 +307,14 @@ Conventions in `Quotes.Tests.Unit`:
 - Every test has `// Arrange`, `// Act` and `// Assert` sections and builds everything it needs itself, with no constructor setup and no shared fields.
 - `[Theory]` + `[InlineData]` for the same rule with several inputs.
 - Time comes from `TestDoubles/FakeClock` (settable `UtcNow`). `ITokenService` is an NSubstitute stub. `RefreshTokenService` tests each get their own SQLite in-memory database.
+
+How `Quotes.Tests.Integration` works:
+
+- `QuotesApiFactory` (a `WebApplicationFactory<Program>` subclass) boots the real app in memory and swaps only two things: the database and `IClock`. Routing, auth, policies, model binding, EF Core, migrations and ProblemDetails all stay real.
+- The database is SQLite `:memory:`. The factory opens one connection and keeps it open, because the database is deleted when its connection closes. It removes both `DbContextOptions<QuoteDbContext>` and `IDbContextOptionsConfiguration<QuoteDbContext>`, otherwise the app's `quotes.db` setting would still apply.
+- The fake clock starts at the real current time. JwtBearer checks token expiry against real time, so a clock far from now would make every token fail with `401`.
+- Every test creates its own factory (`await using var factory = new QuotesApiFactory();`), so each test has a fresh database and its own `HttpClient`. There's no `IClassFixture`, because that would share one database across a class. `IsolationTests` proves it.
+- Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)` (pass scopes to get a read-only token, for example), and `LoginAsync`.
 
 ## Project structure
 
@@ -344,4 +354,12 @@ Quotes.Tests.Unit/
 ├── Models/                            # QuoteTests, UserTests, RefreshTokenTests
 ├── Auth/                              # JwtOptions(Validator)Tests, EntraOptionsValidatorTests,
 │                                      # TokenServiceTests, RefreshTokenServiceTests
+Quotes.Tests.Integration/
+├── Infrastructure/QuotesApiFactory.cs # WebApplicationFactory: in-memory SQLite + fake IClock, test helpers
+├── Infrastructure/FakeClock.cs        # IClock with a settable UtcNow
+├── Infrastructure/MigrationsTests.cs  # every migration applied, none pending
+├── QuotesEndpointsTests.cs            # list, paging 400, 404, POST 401/201/400/403, DELETE 204/403
+├── AuthEndpointsTests.cs              # login 200/401/400, refresh -> logout -> refresh 401
+├── CollectionsEndpointsTests.cs       # add existing/missing quote 200/404, another user's edit 403
+├── IsolationTests.cs                  # two tests each expect exactly one quote: no shared database
 ```
