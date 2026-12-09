@@ -5,13 +5,16 @@ using QuotesApi.Data;
 namespace Quotes.Tests.Integration.Infrastructure;
 
 // Program.cs runs db.Database.MigrateAsync() at startup. These tests prove that, against the
-// in-memory test database, every migration in the assembly was applied and none is left.
-public class MigrationsTests
+// test database, every migration for that provider's context was applied and none is left.
+// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
+public abstract class MigrationsTests
 {
+    protected abstract QuotesApiFactory CreateFactory();
+
     [Fact]
     public async Task Startup_FreshDatabase_AppliesEveryMigration()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         _ = factory.CreateClient();   // boots the host -> Program.cs migrates
 
         using var scope = factory.Services.CreateScope();
@@ -27,7 +30,7 @@ public class MigrationsTests
     [Fact]
     public async Task Startup_FreshDatabase_HasNoPendingMigrations()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         _ = factory.CreateClient();
 
         using var scope = factory.Services.CreateScope();

@@ -88,3 +88,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: a new `Quotes.Tests.Integration` project with a `QuotesApiFactory` (`WebApplicationFactory<Program>` subclass) that swaps only the database (in-memory SQLite) and `IClock` (a fake). 19 tests cover every quote, auth and collection endpoint (success and failure paths, 401 vs 403, ProblemDetails bodies) plus migrations and isolation. Each test gets its own factory, database and `HttpClient`, and the suite runs in about 8 s. CI runs it as its own step.
 - Learned: an in-memory SQLite database lives only as long as its connection, so the factory keeps one open and gives every test its own. The fake clock has to start at the real current time, because JwtBearer checks `exp` against real time. Details are in the Quotes log.
+
+## Day 3 Piece 7: SQL Server integration tests with Testcontainers
+
+- Done: the API now supports SQL Server as well as SQLite (`Database:Provider`, default `Sqlite`), using `SqlServerQuoteDbContext` and its own migration set. `Quotes.Tests.Integration` runs its 19 tests twice: on in-memory SQLite and on a real SQL Server 2022 container started by Testcontainers. The container is shared by the run, and every test gets its own database. All 38 pass. CI runs SQLite, pulls the image, then runs SQL Server.
+- Learned: SQL Server caught a real bug that SQLite hid. EF made `CollectionItem.QuoteId` (part of a composite key) an `IDENTITY` column, so adding any quote to a collection would have been a 500 in production. The fix is `ValueGeneratedNever()`. Migrations belong to one provider, and `dotnet ef` matches a design-time factory for a derived context to its base context too. Details are in the Quotes log.

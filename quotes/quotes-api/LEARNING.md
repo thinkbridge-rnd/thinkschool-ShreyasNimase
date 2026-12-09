@@ -208,3 +208,31 @@ Notes written after each stage.
   - Closing the SQLite connection early, or using `Pooling`, makes the database disappear in the middle of a test.
   - Not removing `IDbContextOptionsConfiguration<>` makes the tests silently write to `quotes.db`.
   - SQLite is not the production database (collation, concurrency, `DateTimeOffset` in SQL), so the next step is Testcontainers.
+
+## Day 3 Piece 7: SQL Server integration tests with Testcontainers
+
+- Added:
+  - `Microsoft.EntityFrameworkCore.SqlServer` 10.0.13 and a `Database:Provider` setting (`Sqlite`, the default, or `SqlServer`) in `AddInfrastructure`. Dev and the other test projects are unchanged.
+  - `SqlServerQuoteDbContext : QuoteDbContext` (same model, own type) and a protected `QuoteDbContext(DbContextOptions)` constructor for it
+  - `Migrations/SqlServer/InitialSqlServer`: the SQL Server migration set. The 6 SQLite migrations are untouched.
+  - design-time factories for both contexts, so `dotnet ef --context X` always gets the right provider
+  - `Testcontainers.MsSql` 4.17.0 and `Infrastructure/SqlServerContainerFixture`: one `mcr.microsoft.com/mssql/server:2022-latest` container per test run, shared through an xUnit collection fixture (`SqlServerCollection`)
+  - `QuotesApiFactory` is now abstract (helpers, JWT key, fake clock). `SqliteQuotesApiFactory` is the piece 6 code moved as it was. `SqlServerQuotesApiFactory` gives each test its own `quotes_<guid>` database on the container and drops it on dispose.
+  - the 5 test classes are abstract with a `CreateFactory()` hook. `Sqlite/` and `SqlServer/` hold thin subclasses, tagged `[Trait("Db", ...)]`. 19 tests × 2 databases = 38, all passing.
+  - CI: the integration step is split into SQLite, "Pull SQL Server image", and SQL Server
+  - a direct `System.Security.Cryptography.Pkcs` 10.0.16 reference. The SqlServer provider pulled in 9.0.11 through `Microsoft.Data.SqlClient` 6.1.7, and NuGet audit flagged it (`NU1903` high, `NU1902` moderate). A direct reference overrides a transitive one. Check `dotnet list package --vulnerable --include-transitive` after adding any package.
+- What SQL Server caught:
+  - `CollectionItem.QuoteId` was an `IDENTITY` column. It's part of the owned type's composite key `(CollectionId, QuoteId)`, and EF's convention makes the non-FK `int` key part database-generated. SQLite never autoincrements a composite key, so piece 6 passed. On SQL Server, `AddItem_ExistingAndMissingQuote_Returns200Then404` failed with `Cannot insert explicit value for identity column in table 'CollectionItem' when IDENTITY_INSERT is set to OFF`. In production, adding any quote to a collection would have been a 500. Fix: `items.Property(i => i.QuoteId).ValueGeneratedNever()`. The SQLite model didn't change, so it needed no SQLite migration.
+  - I also saw it in the generated migration before any test ran (`QuoteId ... .Annotation("SqlServer:Identity", "1, 1")`). Reading a generated migration is a review step, not a formality.
+- Learned: a migration belongs to one provider. It records column types (`TEXT` vs `nvarchar(200)`, `INTEGER` vs `int IDENTITY`, `datetime2`, `datetimeoffset`). To support two providers, give each its own context type: EF ties migrations to the exact type in `[DbContext(typeof(...))]`. The app still resolves `QuoteDbContext`, via `AddDbContext<QuoteDbContext, SqlServerQuoteDbContext>`.
+- Learned: `dotnet ef` treats a design-time factory for a *derived* context as a match for its base. After adding the SQL Server factory, `--context QuoteDbContext` silently got the SQL Server context. A second factory pins `QuoteDbContext` to SQLite.
+- Learned: Testcontainers starts a real container from the test and removes it afterwards. The Ryuk helper container cleans up even if the test process crashes. The port is random and the `sa` password is generated at runtime, so no secret is stored in the repo. The container takes about 10–20 s to start, so it's shared (collection fixture). Isolation comes from one database per test, and `MigrateAsync()` in `Program.cs` creates that database. The factory only sets `Database:Provider` and `ConnectionStrings:Quotes` with `UseSetting`; it swaps no services.
+- Learned: xUnit v2 has no assembly fixture. A collection fixture is how you share one expensive resource, and tests in one collection run one after another. Inherited `[Fact]`s run in every concrete subclass, so one abstract test class can cover two databases.
+- Learned: the first local run pulled the image (about 2.5 min). After that the full 38-test run takes about 1.6 min. On GitHub-hosted runners every job starts empty, so CI pulls the image on every run.
+- Learned: not everything I expected was a SQL Server bug. `DateTime` comes back as `Kind = Unspecified` from SQLite too, and `DateTime ==` ignores `Kind`. Emails are lowercased in `User.Create`, so the case-insensitive collation can't cause a clash through the API.
+- What would break this:
+  - Docker not running: the SQL Server tests fail in `InitializeAsync`. `--filter "Db!=SqlServer"` skips them.
+  - A model change with a migration for only one provider: the two sets drift apart. Run `has-pending-model-changes` for both contexts.
+  - A test that forgets to dispose its factory leaves its `quotes_<guid>` database behind until the container is removed.
+  - ARM machines (Apple Silicon) can't run the `mssql/server` image natively.
+  - `2022-latest` moves. A new cumulative update could change behaviour between runs; pinning a CU tag would make runs repeatable.

@@ -20,5 +20,9 @@ jobs:
         run: dotnet test quotes/quotes-api/QuotesApi.Tests.Domain --logger "console;verbosity=normal"
       - name: Integration tests (auth)
         run: dotnet test quotes/quotes-api/QuotesApi.Tests --logger "console;verbosity=normal"
-      - name: Integration tests (WAF)
-        run: dotnet test quotes/quotes-api/Quotes.Tests.Integration --logger "console;verbosity=normal"
+      - name: Integration tests (WAF, SQLite)
+        run: dotnet test quotes/quotes-api/Quotes.Tests.Integration --filter "Db!=SqlServer" --logger "console;verbosity=normal"
+      - name: Pull SQL Server image
+        run: docker pull mcr.microsoft.com/mssql/server:2022-latest
+      - name: Integration tests (WAF, SQL Server via Testcontainers)
+        run: dotnet test quotes/quotes-api/Quotes.Tests.Integration --filter "Db=SqlServer" --logger "console;verbosity=normal"
