@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - name: Unit tests
+        run: dotnet test quotes/quotes-api/Quotes.Tests.Unit --logger "console;verbosity=normal"
       - name: Domain tests
         run: dotnet test quotes/quotes-api/QuotesApi.Tests.Domain --logger "console;verbosity=normal"
       - name: Integration tests (auth)

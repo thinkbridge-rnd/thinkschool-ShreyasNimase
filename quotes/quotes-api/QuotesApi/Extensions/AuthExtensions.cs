@@ -13,21 +13,17 @@ public static class AuthExtensions
     public static IServiceCollection AddJwtAuth(this IServiceCollection services, IConfiguration configuration)
     {
         // Bind the "Jwt" section and check it when the app starts, not on the first login.
+        // The rules live in JwtOptionsValidator so they can be unit-tested.
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Issuer), "Jwt:Issuer is required.")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Audience), "Jwt:Audience is required.")
-            .Validate(o => o.AccessTokenMinutes > 0, "Jwt:AccessTokenMinutes must be positive.")
-            .Validate(o => o.RefreshTokenDays > 0, "Jwt:RefreshTokenDays must be positive.")
-            .Validate(o => o.GetKeyBytes().Length >= JwtOptions.MinKeyBytes, "Jwt:Key is too short.")
             .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
 
         // Bind the "Entra" section. Both values are GUIDs from the app registration.
         services.AddOptions<EntraOptions>()
             .Bind(configuration.GetSection(EntraOptions.SectionName))
-            .Validate(o => Guid.TryParse(o.TenantId, out _), "Entra:TenantId must be a GUID.")
-            .Validate(o => Guid.TryParse(o.ClientId, out _), "Entra:ClientId must be a GUID.")
             .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<EntraOptions>, EntraOptionsValidator>();
 
         // Two real validators plus a router. The router is the default, so every
         // RequireAuthorization() goes through it without changes to the endpoints.
