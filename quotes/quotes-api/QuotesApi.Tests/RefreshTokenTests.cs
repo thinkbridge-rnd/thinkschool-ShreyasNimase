@@ -73,6 +73,28 @@ public class RefreshTokenTests
         Assert.All(family, t => Assert.NotNull(t.RevokedAt));
     }
 
+    // Documents a KNOWN LIMIT, not a bug to fix here. Revoking a refresh chain stops new access
+    // tokens, but an access token already issued is a self-contained signed JWT: the API checks its
+    // signature and exp, never the database. So it keeps working until it expires (<= 15 min).
+    // Closing this gap would need short lifetimes, a deny-list checked per request, or introspection.
+    [Fact]
+    public async Task AccessToken_StillWorks_AfterItsChainIsRevoked_UntilExpiry()
+    {
+        await using var factory = TestAuth.CreateFactory();
+        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        var client = factory.CreateClient();
+
+        var (access1, r1) = await LoginAsync(client);
+        await RefreshAsync(client, r1);                       // R1 -> R2
+        var replay = await RefreshAsync(client, r1);          // reuse: whole chain revoked
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+
+        // The access token from the revoked chain is still accepted.
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access1);
+        var post = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
+        Assert.Equal(HttpStatusCode.Created, post.StatusCode);
+    }
+
     [Fact]
     public async Task Refresh_ReuseInOneFamily_DoesNotTouchOtherLogins()
     {

@@ -1,10 +1,13 @@
+using System.Security.Claims;
+using QuotesApi.Auth;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
 
-public record CreateCollectionRequest(string? Name, string? OwnerId);
+// No OwnerId: the owner is whoever the token says the caller is.
+public record CreateCollectionRequest(string? Name);
 public record AddItemRequest(int QuoteId);
 
 public static class CollectionEndpoints
@@ -13,12 +16,14 @@ public static class CollectionEndpoints
     {
         var group = app.MapGroup("/api/collections");
 
-        group.MapPost("/", async (CreateCollectionRequest request, ICollectionRepository repo, CancellationToken ct) =>
+        group.MapPost("/", async (CreateCollectionRequest request, ICollectionRepository repo,
+            ClaimsPrincipal user, CancellationToken ct) =>
         {
-            var collection = new Collection(request.Name, request.OwnerId);
+            // The owner comes from the signed token, never from the request body (that could be faked).
+            var collection = new Collection(request.Name, user.GetUserId());
             await repo.AddAsync(collection, ct);
             return Results.Created($"/api/collections/{collection.Id}", collection);
-        });
+        }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
 
         group.MapPost("/{id:int}/items", async (int id, AddItemRequest request,
             ICollectionRepository repo, IQuoteRepository quotes, IClock clock, CancellationToken ct) =>
@@ -30,7 +35,7 @@ public static class CollectionEndpoints
             collection.AddItem(request.QuoteId, clock.UtcNow);
             await repo.UpdateAsync(collection, ct);
             return Results.Ok(collection);
-        });
+        }).RequireAuthorization(Policies.CanEditOwnCollection);   // write scope + owner only
 
         group.MapDelete("/{id:int}/items/{quoteId:int}", async (int id, int quoteId,
             ICollectionRepository repo, CancellationToken ct) =>
@@ -41,7 +46,7 @@ public static class CollectionEndpoints
 
             await repo.UpdateAsync(collection, ct);
             return Results.NoContent();
-        });
+        }).RequireAuthorization(Policies.CanEditOwnCollection);   // write scope + owner only
 
         return app;
     }

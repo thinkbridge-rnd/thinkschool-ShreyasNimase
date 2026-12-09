@@ -14,7 +14,8 @@ public static class AuthEndpoints
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/auth");
+        // Public: login/refresh/logout can't require the token they're trying to get.
+        var group = app.MapGroup("/api/auth").AllowAnonymous();
 
         group.MapPost("/login", async (LoginRequest request, QuoteDbContext db,
             IRefreshTokenService refreshTokens, CancellationToken ct) =>
