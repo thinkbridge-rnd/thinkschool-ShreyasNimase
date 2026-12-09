@@ -14,8 +14,9 @@ public sealed class Quote
     public string Text { get; private set; } = "";   // no setter or method changes this after Create
     public DateTime CreatedAtUtc { get; private set; }
     public bool IsDeleted { get; private set; }
+    public string OwnerId { get; private set; } = "";   // user id from the token ("sub" or "oid"), set once
 
-    public static QuoteResult Create(string? author, string? text, DateTime createdAtUtc)
+    public static QuoteResult Create(string? author, string? text, DateTime createdAtUtc, string? ownerId)
     {
         author = author?.Trim() ?? "";
         text = text?.Trim() ?? "";
@@ -24,8 +25,12 @@ public sealed class Quote
             return new QuoteResult(null, $"Author must be 1 to {MaxAuthorLength} characters.");
         if (text.Length < 1 || text.Length > MaxTextLength)
             return new QuoteResult(null, $"Text must be 1 to {MaxTextLength} characters.");
+        if (string.IsNullOrWhiteSpace(ownerId))
+            return new QuoteResult(null, "OwnerId is required.");
 
-        return new QuoteResult(new Quote { Author = author, Text = text, CreatedAtUtc = createdAtUtc }, null);
+        return new QuoteResult(
+            new Quote { Author = author, Text = text, CreatedAtUtc = createdAtUtc, OwnerId = ownerId },
+            null);
     }
 
     public void Delete()

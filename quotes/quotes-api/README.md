@@ -51,9 +51,9 @@ first run. The URL and port are printed in the console.
 | POST   | `/api/auth/refresh`         | -         | New token pair. Body: `{"refresh_token": "..."}`         | 200 + tokens            | 400, 401 |
 | POST   | `/api/auth/logout`          | -         | Revoke a refresh token. Body: `{"refresh_token": "..."}` | 204                     | 400      |
 | GET    | `/api/quotes?page=N&size=N` | -         | List quotes (defaults: page 1, size 10, max 100)         | 200                     | 400      |
-| POST   | `/api/quotes`               | Bearer    | Create a quote. Body: `{"author": "...", "text": "..."}` | 201 + `Location` header | 400, 401 |
+| POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
-| DELETE | `/api/quotes/{id}`          | Bearer    | Delete a quote                                           | 204                     | 401, 404 |
+| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete)                 | 204                     | 401, 403, 404 |
 
 Validation rules: `author` and `text` are required; author max 200 characters,
 text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 or more, and `size` must be between 1 and 100.
@@ -77,6 +77,8 @@ expires, trade the refresh token for a new pair at `POST /api/auth/refresh`.
 | POST/DELETE without a token   | `401`, `WWW-Authenticate: Bearer`                                            |
 | POST/DELETE with a valid token | `201` / `204`                                                               |
 | POST/DELETE with an expired token | `401`, `WWW-Authenticate: Bearer error="invalid_token", error_description="The token expired at '...'"` |
+| POST with a valid token but no `quotes.write` scope | `403` (see [Authorization](#authorization-policies)) |
+| DELETE of someone else's quote | `403`                                                                       |
 
 ### Refresh tokens: rotation and reuse detection
 
@@ -174,8 +176,9 @@ Entra validation: `Authority = https://login.microsoftonline.com/{tenant}/v2.0`,
 **App registration (Azure portal → Microsoft Entra ID → App registrations):**
 
 1. New registration `QuotesApi`, single tenant, no redirect URI.
-2. Expose an API: Application ID URI `api://{clientId}`, scope `access_as_user`.
-3. Add a client application: `04b07795-8ddb-461a-bbee-02f9e1bf7b46` (Azure CLI), so it can get tokens without a consent prompt.
+2. Expose an API: Application ID URI `api://{clientId}`, scopes `access_as_user` and `quotes.write`.
+   POST needs `quotes.write` in the token's `scp` (see [Authorization](#authorization-policies)); a token with only `access_as_user` gets `403`.
+3. Add a client application: `04b07795-8ddb-461a-bbee-02f9e1bf7b46` (Azure CLI) with both scopes, so it can get tokens without a consent prompt.
 4. Manifest: `"requestedAccessTokenVersion": 2`, so tokens use the v2 issuer above.
 
 **Call it with an Entra token** (Git Bash):
@@ -191,7 +194,8 @@ curl -i -X POST http://localhost:5011/api/quotes \
 
 | Request                                                   | Response |
 | --------------------------------------------------------- | -------- |
-| Entra token for this API                                  | `201`    |
+| Entra token for this API with `scp` containing `quotes.write` | `201`    |
+| Entra token for this API without `quotes.write` in `scp`  | `403`    |
 | Own JWT from `/api/auth/login`                            | `201`    |
 | Token claiming the Entra issuer but signed with another key | `401`  |
 | Entra token for another API (wrong `aud`)                 | `401`    |
@@ -206,6 +210,50 @@ fake RSA key, so they need no network or real token.
 - The first Entra request needs outbound HTTPS to `login.microsoftonline.com` to fetch the keys.
 - Only this tenant is accepted (exact issuer match). Multi-tenant would need issuer checks per `tid`.
 - Entra users have no row in `Users`, and their `sub` differs from ours. A "current user" feature has to use the `oid` claim.
+
+### Authorization (policies)
+
+Authentication answers "who are you?" and fails with `401`. Authorization answers
+"may you do this?" and fails with `403`. Endpoints name a **policy**, never a role,
+so each rule lives in one place (`Extensions/AuthExtensions.cs`) and endpoints
+don't change when a rule does.
+
+| Policy                  | Kind         | Rule                                                        | Used by              |
+| ----------------------- | ------------ | ----------------------------------------------------------- | -------------------- |
+| `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`   |
+| `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's id (`sub`, or `oid` for Entra) | `DELETE /api/quotes/{id}` |
+
+**Scopes.** Local tokens carry `"scope": ["quotes.read", "quotes.write"]` (every
+local user gets both). Entra sends `scp` as one space-separated string, so the
+policy splits it on spaces before looking for `quotes.write`. A plain
+`RequireClaim("scope", "quotes.write")` compares the whole value and would reject
+`"quotes.read quotes.write"`.
+
+**Ownership.** `POST` stores the caller's id from the signed token as the quote's
+`OwnerId` (never from the request body). `QuoteOwnerRequirement` names the rule.
+`QuoteOwnerHandler` decides it: it is resolved from DI (scoped, it uses
+`IQuoteRepository`), reads `{id}` from the route, loads the quote and calls
+`Succeed` only for the owner. A missing quote is let through so the endpoint
+returns `404`, not a `403` that would hint the quote exists.
+
+```
+DELETE /api/quotes/5 + Bearer token
+  no / bad token                      -> 401  (authentication)
+  quote 5 doesn't exist               -> 404  (handler lets it through)
+  quote 5 owned by the caller         -> 204
+  quote 5 owned by someone else       -> 403  (handler never calls Succeed)
+```
+
+Covered by `AuthorizationTests` (read-only scope, no scope, own quote, someone
+else's quote, missing quote) and `EntraAuthTests` (`scp` without write gives `403`;
+`"quotes.read quotes.write"` gives `201`).
+
+**Known limits (what would break this):**
+
+- Quotes created before the `AddQuoteOwner` migration have `OwnerId = ""`, so nobody can delete them.
+- Every local user gets `quotes.write`. Taking it away only takes effect when their current access token expires.
+- The same person signing in locally and through Entra counts as two owners (`sub` vs `oid`).
+- The handler and `DeleteAsync` each load the quote: two queries, and a small check-then-act gap (harmless today, since an owner never changes).
 
 ### Example
 
@@ -231,8 +279,14 @@ QuotesApi/
 ├── Auth/TokenService.cs               # mints HS256 access tokens + opaque refresh tokens
 ├── Auth/RefreshTokenService.cs        # issue, rotate, revoke; reuse detection kills the family
 ├── Auth/UserSeeder.cs                 # creates the dev login user from user-secrets
+├── Auth/Policies.cs                   # policy names + scope names as constants
+├── Auth/ClaimsPrincipalExtensions.cs  # GetUserId(): "sub", or "oid" for Entra
+├── Auth/QuoteOwnerRequirement.cs      # the rule "caller owns the quote" (marker only)
+├── Auth/QuoteOwnerHandler.cs          # decides it: loads the quote via IQuoteRepository from DI
 ├── Endpoints/AuthEndpoints.cs         # POST /api/auth/login, /refresh, /logout
-├── Extensions/AuthExtensions.cs       # two JwtBearer schemes + policy scheme that picks by iss
+├── Endpoints/QuoteEndpoints.cs        # quote CRUD; POST/DELETE use the policies
+├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, authorization policies
 QuotesApi.Tests/
-├── EntraAuthTests.cs                  # Entra path offline: 201, forged issuer, wrong aud, junk token
+├── EntraAuthTests.cs                  # Entra path offline: 201, forged issuer, wrong aud, junk token, scp checks
+├── AuthorizationTests.cs              # 403 when a policy fails: missing scope, someone else's quote
 ```

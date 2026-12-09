@@ -42,6 +42,10 @@ public sealed class TokenService : ITokenService
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                // Every local user may read and write quotes. Two claims with the same type
+                // become a JSON array in the token: "scope": ["quotes.read", "quotes.write"].
+                new Claim("scope", Policies.ScopeRead),
+                new Claim("scope", Policies.ScopeWrite),
             ]),
             SigningCredentials = _signingCredentials,
         };

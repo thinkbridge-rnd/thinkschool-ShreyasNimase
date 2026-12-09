@@ -23,6 +23,7 @@ public class QuoteDbContext : DbContext
         {
             entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
             entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
+            entity.Property(q => q.OwnerId).IsRequired();
             entity.HasQueryFilter(q => !q.IsDeleted);   // deleted quotes are hidden from every query
         });
 
