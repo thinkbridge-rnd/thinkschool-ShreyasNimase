@@ -8,6 +8,7 @@ and SQLite.
 
 - .NET 10 SDK
 - `dotnet-ef` tool (`dotnet tool install --global dotnet-ef`)
+- Optional, for Entra tokens: Azure CLI (`winget install -e --id Microsoft.AzureCLI`)
 
 ## Authentication setup (one time)
 
@@ -26,6 +27,11 @@ dotnet user-secrets set "SeedUser:Password" "<choose one>"
 `Jwt:RefreshTokenDays` (default 7) are in `appsettings.json`. The app refuses to start if `Jwt:Key` is missing or shorter
 than 32 bytes. In Development, the seed user is created at startup if it does
 not exist (password stored as a BCrypt hash).
+
+The API also accepts **Microsoft Entra ID** tokens (see [Entra ID](#entra-id-second-issuer)).
+`Entra:TenantId` and `Entra:ClientId` are in `appsettings.json`: they are public
+identifiers, not secrets, and Entra needs no key here because its public signing
+keys are downloaded at runtime. The app refuses to start if either is not a GUID.
 
 ## Run it
 
@@ -62,6 +68,7 @@ Errors use the standard `ProblemDetails` / `ValidationProblemDetails` format.
 ```
 
 Send the access token on POST and DELETE: `Authorization: Bearer <access_token>`.
+An Entra access token works in the same header.
 Wrong email and wrong password both return the same `401`. When the access token
 expires, trade the refresh token for a new pair at `POST /api/auth/refresh`.
 
@@ -133,6 +140,73 @@ safely and doesn't reveal which tokens exist.
   revocation, because they are stateless JWTs.
 - The `RefreshTokens` table grows forever; expired rows need a cleanup job.
 
+### Entra ID (second issuer)
+
+Internal callers use the API's own JWT. SPA users sign in with Microsoft Entra ID,
+so passwords, MFA and lockout are Entra's job. Both schemes run side by side:
+
+| Scheme     | Issuer (`iss`)                                          | Signed with                         | Validated against |
+| ---------- | ------------------------------------------------------- | ----------------------------------- | ----------------- |
+| `LocalJwt` | `QuotesApi`                                             | HS256, `Jwt:Key` from user-secrets  | the same key      |
+| `Entra`    | `https://login.microsoftonline.com/{tenant}/v2.0`       | RS256, Microsoft's private key      | Entra's public keys (JWKS), fetched from the Authority |
+
+A **policy scheme** (`LocalOrEntra`, the default) reads the token's `iss` and
+forwards the request:
+
+```
+Authorization: Bearer <token>
+        │
+        ▼
+ LocalOrEntra ── iss == https://login.microsoftonline.com/{tenant}/v2.0 ──► Entra
+        │
+        └────── anything else (own token, no token, junk) ───────────────► LocalJwt
+```
+
+Reading `iss` before validation is safe: it only picks the validator, which then
+checks the signature, issuer, audience and lifetime. A forged `iss` lands on a
+handler whose keys didn't sign it and gets `401`. A token that can't be decoded
+also goes to `LocalJwt` and gets `401`, not `500`.
+
+Entra validation: `Authority = https://login.microsoftonline.com/{tenant}/v2.0`,
+`ValidAudiences = [{clientId}, api://{clientId}]`, lifetime checked with a
+1-minute clock skew.
+
+**App registration (Azure portal → Microsoft Entra ID → App registrations):**
+
+1. New registration `QuotesApi`, single tenant, no redirect URI.
+2. Expose an API: Application ID URI `api://{clientId}`, scope `access_as_user`.
+3. Add a client application: `04b07795-8ddb-461a-bbee-02f9e1bf7b46` (Azure CLI), so it can get tokens without a consent prompt.
+4. Manifest: `"requestedAccessTokenVersion": 2`, so tokens use the v2 issuer above.
+
+**Call it with an Entra token** (Git Bash):
+
+```bash
+az login --tenant <tenant-id> --allow-no-subscriptions
+T=$(az account get-access-token --resource api://<client-id> --query accessToken -o tsv)
+curl -i -X POST http://localhost:5011/api/quotes \
+  -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+  -d '{"author":"Entra","text":"Delegated identity works."}'
+# HTTP/1.1 201 Created
+```
+
+| Request                                                   | Response |
+| --------------------------------------------------------- | -------- |
+| Entra token for this API                                  | `201`    |
+| Own JWT from `/api/auth/login`                            | `201`    |
+| Token claiming the Entra issuer but signed with another key | `401`  |
+| Entra token for another API (wrong `aud`)                 | `401`    |
+| `Bearer aaa.bbb.ccc`                                      | `401`    |
+
+Covered offline by `EntraAuthTests`: the tests swap Entra's key download for a
+fake RSA key, so they need no network or real token.
+
+**Known limits (what would break this):**
+
+- An app registration still on v1 tokens (`iss = https://sts.windows.net/{tenant}/`) gets `401` on every Entra call.
+- The first Entra request needs outbound HTTPS to `login.microsoftonline.com` to fetch the keys.
+- Only this tenant is accepted (exact issuer match). Multi-tenant would need issuer checks per `tid`.
+- Entra users have no row in `Users`, and their `sub` differs from ours. A "current user" feature has to use the `oid` claim.
+
 ### Example
 
 ```powershell
@@ -152,9 +226,13 @@ QuotesApi/
 ├── Dtos/QuoteDtos.cs
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse / RefreshRequest (snake_case JSON)
 ├── Auth/JwtOptions.cs                 # "Jwt" config section + key check
+├── Auth/EntraOptions.cs               # "Entra" config section; Authority/Issuer built from the tenant
+├── Auth/AuthSchemes.cs                # scheme names: LocalJwt, Entra, LocalOrEntra
 ├── Auth/TokenService.cs               # mints HS256 access tokens + opaque refresh tokens
 ├── Auth/RefreshTokenService.cs        # issue, rotate, revoke; reuse detection kills the family
 ├── Auth/UserSeeder.cs                 # creates the dev login user from user-secrets
 ├── Endpoints/AuthEndpoints.cs         # POST /api/auth/login, /refresh, /logout
-├── Extensions/AuthExtensions.cs       # AddAuthentication().AddJwtBearer(...) + AddAuthorization()
+├── Extensions/AuthExtensions.cs       # two JwtBearer schemes + policy scheme that picks by iss
+QuotesApi.Tests/
+├── EntraAuthTests.cs                  # Entra path offline: 201, forged issuer, wrong aud, junk token
 ```

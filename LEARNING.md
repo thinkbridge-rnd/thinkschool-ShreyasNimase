@@ -64,3 +64,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 ## Day 2 Piece 7: Refresh tokens with rotation and reuse detection
 
 - Done: refresh tokens stored as SHA-256 hashes, rotated on every refresh, `POST /api/auth/refresh` and `/logout`, and reuse detection that revokes the whole token family and logs a `SECURITY` warning. 7 new tests, including `Refresh_ReusedToken_RevokesWholeChain`. Details are in the Quotes log.
+
+## Day 3 Piece 1: Entra ID as a second identity provider
+
+- Done: registered the API in Entra ID and added a second JwtBearer scheme (`Authority = https://login.microsoftonline.com/{tenant}/v2.0`), plus a policy scheme that picks my own JWT or Entra's by the token's `iss`. 4 new tests, run offline with a fake Entra key. A real token from `az account get-access-token` got `201 Created` from `POST /api/quotes`.
+- Learned: Entra signs with a private key and publishes the public keys, so my API needs no Entra secret, only the tenant and client IDs. Reading `iss` before validation is safe because it only picks which handler validates. Details are in the Quotes log.
