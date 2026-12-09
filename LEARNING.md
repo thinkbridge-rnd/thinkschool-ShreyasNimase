@@ -83,3 +83,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: a new `Quotes.Tests.Unit` project with 69 test cases (46 methods), one test class per production class, named `Method_StateUnderTest_ExpectedBehavior`, AAA in every test and no shared setup. It covers `Quote.Create`, `User`, `RefreshToken`, `JwtOptions`, two new options validators (pulled out of `AuthExtensions` so they can be tested), `TokenService` with a fake clock, and refresh-token reuse detection. The whole suite runs in about 4 s, and CI runs it first.
 - Learned: the testing pyramid is about speed and focus. Unit tests check one rule each in milliseconds, so many of them are cheap. The slower integration tests prove the pieces are wired together. A lambda inside DI setup can't be unit-tested, but a class can. Details are in the Quotes log.
+
+## Day 3 Piece 6: Integration tests (WAF + in-memory SQLite)
+
+- Done: a new `Quotes.Tests.Integration` project with a `QuotesApiFactory` (`WebApplicationFactory<Program>` subclass) that swaps only the database (in-memory SQLite) and `IClock` (a fake). 19 tests cover every quote, auth and collection endpoint (success and failure paths, 401 vs 403, ProblemDetails bodies) plus migrations and isolation. Each test gets its own factory, database and `HttpClient`, and the suite runs in about 8 s. CI runs it as its own step.
+- Learned: an in-memory SQLite database lives only as long as its connection, so the factory keeps one open and gives every test its own. The fake clock has to start at the real current time, because JwtBearer checks `exp` against real time. Details are in the Quotes log.

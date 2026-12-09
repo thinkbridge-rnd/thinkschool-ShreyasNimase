@@ -183,3 +183,28 @@ Notes written after each stage.
   - The `RefreshTokenService` tests depend on EF Core and SQLite, so they're slower than pure unit tests (the first one takes about 2 s to warm up EF). A repository interface would let them use a stub instead.
   - `Quote.Create` is tested both here and in `QuotesApi.Tests.Domain` (`QuoteTests` in each), so a rule change means updating two places until the projects are merged.
   - Nothing tests two refreshes racing with the same token. Unit tests run one call at a time.
+
+## Day 3 Piece 6: Integration tests (WAF + in-memory SQLite)
+
+- Added:
+  - `Quotes.Tests.Integration`: xUnit + FluentAssertions + `Microsoft.AspNetCore.Mvc.Testing`, referencing `QuotesApi`
+  - `Infrastructure/QuotesApiFactory`: a `WebApplicationFactory<Program>` subclass. It opens one `SqliteConnection("DataSource=:memory:")` per factory and keeps it open, sets environment `Testing` and a fixed test `Jwt:Key`, and in `ConfigureTestServices` replaces the `QuoteDbContext` registration and `IClock`. Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)`, `LoginAsync`.
+  - `Infrastructure/FakeClock`: same shape as the unit-test one
+  - 19 tests in 5 classes:
+    - `MigrationsTests` (2): every migration applied, none pending
+    - `QuotesEndpointsTests` (9): list, paging validation, 404, POST 401/201/400/403, DELETE as owner and as someone else
+    - `AuthEndpointsTests` (4): login 200/401/400, and refresh → logout → refresh 401
+    - `CollectionsEndpointsTests` (2): create + add existing/missing quote, and another user's edit gets 403
+    - `IsolationTests` (2): each adds one quote and expects exactly one in the database
+  - An "Integration tests (WAF)" step in `.github/workflows/quotes-api.yml`
+- Learned: `WebApplicationFactory` runs the real `Program.cs` on a `TestServer`. There's no port and no network, but routing, auth, policies, model binding, EF Core, migrations and ProblemDetails are all real. So these tests catch wiring bugs that unit tests can't, like a missing policy, a wrong DI registration or a wrong JSON name.
+- Learned: `ConfigureTestServices` runs after the app's own registrations, so it can remove them and add test versions. Since EF Core 9, `AddDbContext` also registers an `IDbContextOptionsConfiguration<T>`. Removing only `DbContextOptions<T>` isn't enough, because the app's `UseSqlite("quotes.db")` would still be applied.
+- Learned: an in-memory SQLite database exists only while a connection to it is open. The factory opens one connection, every `DbContext` reuses it, and disposing the factory closes it, which deletes the database. One factory per test means one database per test. `IClassFixture` would share one database across a class, so I don't use it.
+- Learned: the fake clock starts at the real current time, truncated to whole seconds. `TokenService` stamps `iat`/`exp` from `IClock`, but JwtBearer checks them against real time. A clock set to, say, 2026-01-01 would make every token look expired. The POST test checks `createdAtUtc` equals the fake clock time exactly, which proves the override reached the endpoint.
+- Learned: assert the ProblemDetails body, not just the status code. The tests check `application/problem+json`, `title`, and the `errors` keys (`page`, `size`, `email`, `password`). A 400 from the wrong place would otherwise still pass.
+- Learned: the isolation tests really do catch sharing. With the connection made `static` for a quick check, the second test failed because the first test's user was already there (unique email index).
+- What would break this:
+  - A fake clock set far from real time makes every JWT fail with 401.
+  - Closing the SQLite connection early, or using `Pooling`, makes the database disappear in the middle of a test.
+  - Not removing `IDbContextOptionsConfiguration<>` makes the tests silently write to `quotes.db`.
+  - SQLite is not the production database (collation, concurrency, `DateTimeOffset` in SQL), so the next step is Testcontainers.
