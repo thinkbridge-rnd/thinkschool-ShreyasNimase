@@ -136,3 +136,24 @@ Notes written after each stage.
   - Every local user gets `quotes.write`, and removing it only takes effect when their token expires.
   - The same person via local login and via Entra is two different owners (`sub` vs `oid`).
   - The handler and `DeleteAsync` each load the quote: 2 queries, and a small check-then-act gap (harmless here, since owners never change).
+
+## Day 3 Piece 3: Lockdown
+
+- Added:
+  - a `FallbackPolicy` (`RequireAuthenticatedUser`), with `.AllowAnonymous()` on the `/api/auth` group and the two quote GETs
+  - `can-edit-own-collection` (write scope + `CollectionOwnerRequirement` / `CollectionOwnerHandler`), and a shared `HasWriteScope` used by both scope-based policies
+  - `CreateCollectionRequest(Name)` only: the collection owner now comes from the token. This closes the gap noted in piece 2.
+  - policies on all three collection endpoints: `can-write-quotes` on create, `can-edit-own-collection` on add/remove item
+  - `CollectionAuthorizationTests` (7 tests), `EndpointPolicyGuardTests`, and a `RefreshTokenTests` case for the revoked-chain limit
+  - `.github/workflows/quotes-api.yml`: runs the domain and integration tests on push/PR under `quotes/`
+  - `CancellationTests` now uses `TestAuth.CreateFactory` and sends a Bearer token
+- Learned: the fallback policy only applies to endpoints that name no policy. A named policy replaces it. So `.RequireAuthorization(Policies.X)` still decides POST and DELETE, and public endpoints must say `.AllowAnonymous()` on purpose.
+- Learned: the fallback makes a forgotten endpoint *safe* (401 instead of open), but "logged in" is usually the wrong rule. The guard test makes it *visible*: it reads `EndpointDataSource`, and fails naming the route if a POST/PUT/DELETE has no named policy and no `.AllowAnonymous()`. It also checks that it found endpoints at all, so it can't pass by finding nothing.
+- Learned: one policy can mix a claim check and a resource check. Every requirement must pass, so `can-edit-own-collection` needs `quotes.write` AND ownership. Pulling the scope split into `HasWriteScope` keeps the Entra `scp` handling in one place.
+- Learned: `CancellationTests` built its own factory without `Jwt:Key`. It only passed on my machine because of user-secrets. CI has none, so `ValidateOnStart` would have thrown. Locking the endpoint also meant it needed a token, or the request would stop at 401 and never reach the blocking repository. Using `TestAuth.CreateFactory` fixed both problems.
+- Learned: revoking a refresh chain does not kill access tokens already issued. They are signed JWTs checked without the database, so they work until `exp` (up to 15 min). A test now documents this limit.
+- What would break this:
+  - The guard skips GET and HEAD, so a GET that should be private relies only on the fallback (logged-in is enough).
+  - Collections created before this piece keep whatever owner the request body sent.
+  - The handler and the endpoint each load the collection: 2 queries per item change.
+  - The CI `paths` filter means a change outside `quotes/` that affects the build (e.g. a root `Directory.Build.props`) won't trigger it.

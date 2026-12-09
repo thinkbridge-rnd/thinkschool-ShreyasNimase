@@ -74,3 +74,7 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: two policies on the Quotes API. `can-write-quotes` (claim-based: the token must carry the `quotes.write` scope) guards POST. `can-delete-own-quote` (a custom `QuoteOwnerRequirement` + `QuoteOwnerHandler` that gets `IQuoteRepository` from DI) guards DELETE. Quotes now store an `OwnerId`. 6 new authorization tests and 2 new Entra tests, including 403 cases for both policies.
 - Learned: authentication is "who" (fails with 401) and authorization is "can they" (fails with 403). Endpoints should name a permission, not a role, so the rule lives in one place. Details are in the Quotes log.
+
+## Day 3 Piece 3: Lockdown
+
+- Done: a secure-by-default fallback policy (public endpoints opt out with `.AllowAnonymous()`), `can-edit-own-collection` (write scope + owner) on the collections endpoints with the owner taken from the token, a guard test that fails naming any mutating endpoint without a policy, and a GitHub Actions workflow that runs both Quotes test projects with no secrets. Details are in the Quotes log.

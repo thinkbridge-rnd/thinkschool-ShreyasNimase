@@ -54,6 +54,9 @@ first run. The URL and port are printed in the console.
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
 | DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete)                 | 204                     | 401, 403, 404 |
+| POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
+| POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
+| DELETE | `/api/collections/{id}/items/{quoteId}` | Bearer + `can-edit-own-collection` | Remove a quote from your collection        | 204                     | 400, 401, 403, 404 |
 
 Validation rules: `author` and `text` are required; author max 200 characters,
 text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 or more, and `size` must be between 1 and 100.
@@ -220,8 +223,16 @@ don't change when a rule does.
 
 | Policy                  | Kind         | Rule                                                        | Used by              |
 | ----------------------- | ------------ | ----------------------------------------------------------- | -------------------- |
-| `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`   |
+| `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`, `POST /api/collections` |
 | `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's id (`sub`, or `oid` for Entra) | `DELETE /api/quotes/{id}` |
+| `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
+
+**Secure by default.** `AddAuthorization` sets a `FallbackPolicy` of
+`RequireAuthenticatedUser()`. It applies to every endpoint that names no policy, so
+a forgotten endpoint answers `401` instead of being open. Public endpoints opt out
+with `.AllowAnonymous()`: only `/api/auth/*` and the two quote GETs do.
+`EndpointPolicyGuardTests` reads every mapped endpoint and fails, naming the route,
+if a POST/PUT/PATCH/DELETE names no policy and isn't marked `.AllowAnonymous()`.
 
 **Scopes.** Local tokens carry `"scope": ["quotes.read", "quotes.write"]` (every
 local user gets both). Entra sends `scp` as one space-separated string, so the
@@ -235,6 +246,9 @@ policy splits it on spaces before looking for `quotes.write`. A plain
 `IQuoteRepository`), reads `{id}` from the route, loads the quote and calls
 `Succeed` only for the owner. A missing quote is let through so the endpoint
 returns `404`, not a `403` that would hint the quote exists.
+Collections work the same way: `POST /api/collections` takes the owner from the
+token (the body only has `name`), and `CollectionOwnerHandler` checks ownership on
+the item endpoints.
 
 ```
 DELETE /api/quotes/5 + Bearer token
@@ -245,8 +259,11 @@ DELETE /api/quotes/5 + Bearer token
 ```
 
 Covered by `AuthorizationTests` (read-only scope, no scope, own quote, someone
-else's quote, missing quote) and `EntraAuthTests` (`scp` without write gives `403`;
-`"quotes.read quotes.write"` gives `201`).
+else's quote, missing quote), `EntraAuthTests` (`scp` without write gives `403`;
+`"quotes.read quotes.write"` gives `201`), `CollectionAuthorizationTests` (401/403/2xx
+for collections, owner taken from the token, missing collection gives `404`) and
+`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs both test
+projects on every push and pull request that touches `quotes/`, with no secrets.
 
 **Known limits (what would break this):**
 
@@ -254,6 +271,7 @@ else's quote, missing quote) and `EntraAuthTests` (`scp` without write gives `40
 - Every local user gets `quotes.write`. Taking it away only takes effect when their current access token expires.
 - The same person signing in locally and through Entra counts as two owners (`sub` vs `oid`).
 - The handler and `DeleteAsync` each load the quote: two queries, and a small check-then-act gap (harmless today, since an owner never changes).
+- An access token keeps working after its refresh chain is revoked, until it expires (up to 15 minutes): it is a signed JWT checked without the database. `RefreshTokenTests.AccessToken_StillWorks_AfterItsChainIsRevoked_UntilExpiry` documents this.
 
 ### Example
 
@@ -283,10 +301,15 @@ QuotesApi/
 ├── Auth/ClaimsPrincipalExtensions.cs  # GetUserId(): "sub", or "oid" for Entra
 ├── Auth/QuoteOwnerRequirement.cs      # the rule "caller owns the quote" (marker only)
 ├── Auth/QuoteOwnerHandler.cs          # decides it: loads the quote via IQuoteRepository from DI
-├── Endpoints/AuthEndpoints.cs         # POST /api/auth/login, /refresh, /logout
-├── Endpoints/QuoteEndpoints.cs        # quote CRUD; POST/DELETE use the policies
-├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, authorization policies
+├── Auth/CollectionOwnerRequirement.cs # the rule "caller owns the collection" (marker only)
+├── Auth/CollectionOwnerHandler.cs     # decides it: loads the collection via ICollectionRepository from DI
+├── Endpoints/AuthEndpoints.cs         # POST /api/auth/login, /refresh, /logout (AllowAnonymous)
+├── Endpoints/QuoteEndpoints.cs        # quote CRUD; GETs public, POST/DELETE use the policies
+├── Endpoints/CollectionEndpoints.cs   # collections; owner from the token, every endpoint names a policy
+├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, fallback + authorization policies
 QuotesApi.Tests/
 ├── EntraAuthTests.cs                  # Entra path offline: 201, forged issuer, wrong aud, junk token, scp checks
 ├── AuthorizationTests.cs              # 403 when a policy fails: missing scope, someone else's quote
+├── CollectionAuthorizationTests.cs    # 401/403/2xx for collections, owner from token, 404 not 403
+├── EndpointPolicyGuardTests.cs        # every mutating endpoint names a policy or is explicitly public
 ```

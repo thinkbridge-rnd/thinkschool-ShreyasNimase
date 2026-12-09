@@ -22,13 +22,13 @@ public static class QuoteEndpoints
 
             var quotes = await repo.GetPageAsync(page, size, ct);
             return Results.Ok(quotes.Select(ToResponse));
-        });
+        }).AllowAnonymous();   // reading quotes is public
 
         group.MapGet("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var quote = await repo.GetByIdAsync(id, ct);
             return quote is null ? Results.NotFound() : Results.Ok(ToResponse(quote));
-        });
+        }).AllowAnonymous();
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
     IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
