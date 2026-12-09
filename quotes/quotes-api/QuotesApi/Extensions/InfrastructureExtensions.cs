@@ -11,10 +11,32 @@ public static class InfrastructureExtensions
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Quotes")
-            ?? "Data Source=quotes.db";
+        // Database:Provider picks the database. Default Sqlite, so dev and existing tests are unchanged.
+        var provider = configuration["Database:Provider"] ?? "Sqlite";
 
-        services.AddDbContext<QuoteDbContext>(options => options.UseSqlite(connectionString));
+        if (provider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            var sqlServerConnectionString = configuration.GetConnectionString("Quotes")
+                ?? throw new InvalidOperationException(
+                    "Database:Provider is SqlServer but ConnectionStrings:Quotes is not set.");
+
+            // Resolved as QuoteDbContext everywhere; the subclass carries the SQL Server migrations.
+            services.AddDbContext<QuoteDbContext, SqlServerQuoteDbContext>(
+                options => options.UseSqlServer(sqlServerConnectionString));
+        }
+        else if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+        {
+            var connectionString = configuration.GetConnectionString("Quotes")
+                ?? "Data Source=quotes.db";
+
+            services.AddDbContext<QuoteDbContext>(options => options.UseSqlite(connectionString));
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"Unknown Database:Provider '{provider}'. Use Sqlite or SqlServer.");
+        }
+
         services.AddScoped<IQuoteRepository, QuoteRepository>();
         services.AddScoped<ICollectionRepository, CollectionRepository>();
         services.AddExceptionHandler<GlobalExceptionHandler>();

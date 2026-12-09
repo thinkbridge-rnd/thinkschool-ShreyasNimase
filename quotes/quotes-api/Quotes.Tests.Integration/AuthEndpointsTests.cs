@@ -7,15 +7,18 @@ using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration;
 
-public class AuthEndpointsTests
+// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
+public abstract class AuthEndpointsTests
 {
+    protected abstract QuotesApiFactory CreateFactory();
+
     private const string Email = "ada@test.local";
     private const string Password = "right-pw";
 
     [Fact]
     public async Task Login_ValidCredentials_Returns200WithTokenPair()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         await factory.CreateUserAsync(Email, Password);
         var client = factory.CreateClient();
 
@@ -30,7 +33,7 @@ public class AuthEndpointsTests
     [Fact]
     public async Task Login_WrongPassword_Returns401()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         await factory.CreateUserAsync(Email, Password);
         var client = factory.CreateClient();
 
@@ -42,7 +45,7 @@ public class AuthEndpointsTests
     [Fact]
     public async Task Login_EmptyBody_Returns400ValidationProblem()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var client = factory.CreateClient();
 
         var response = await client.PostAsync("/api/auth/login",
@@ -60,7 +63,7 @@ public class AuthEndpointsTests
     [Fact]
     public async Task RefreshThenLogout_ValidChain_RotatesThenRevokes()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         await factory.CreateUserAsync(Email, Password);
         var client = factory.CreateClient();
         var (_, r1) = await ReadPairAsync(await QuotesApiFactory.LoginAsync(client, Email, Password));

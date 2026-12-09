@@ -291,14 +291,19 @@ Four test projects, run in this order by CI (fastest first, the testing pyramid)
 | `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
 | `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
 | `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
-| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:` |
+| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation. The same 19 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
-dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"
+dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 38: needs Docker running
+dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (19), no Docker
+dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (19)
 ```
+
+The SQL Server tests need Docker (Docker Desktop on Windows). The first run pulls
+`mcr.microsoft.com/mssql/server:2022-latest` (about 1.5 GB). Later runs reuse it.
 
 Conventions in `Quotes.Tests.Unit`:
 
@@ -310,10 +315,20 @@ Conventions in `Quotes.Tests.Unit`:
 
 How `Quotes.Tests.Integration` works:
 
-- `QuotesApiFactory` (a `WebApplicationFactory<Program>` subclass) boots the real app in memory and swaps only two things: the database and `IClock`. Routing, auth, policies, model binding, EF Core, migrations and ProblemDetails all stay real.
-- The database is SQLite `:memory:`. The factory opens one connection and keeps it open, because the database is deleted when its connection closes. It removes both `DbContextOptions<QuoteDbContext>` and `IDbContextOptionsConfiguration<QuoteDbContext>`, otherwise the app's `quotes.db` setting would still apply.
+- `QuotesApiFactory` (an abstract `WebApplicationFactory<Program>` subclass) boots the real app in memory and swaps only two things: the database and `IClock`. Routing, auth, policies, model binding, EF Core, migrations and ProblemDetails all stay real. Two subclasses pick the database:
+  - `SqliteQuotesApiFactory`: SQLite `:memory:`. The factory opens one connection and keeps it open, because the database is deleted when its connection closes. It removes both `DbContextOptions<QuoteDbContext>` and `IDbContextOptionsConfiguration<QuoteDbContext>`, otherwise the app's `quotes.db` setting would still apply.
+  - `SqlServerQuotesApiFactory`: a fresh `quotes_<guid>` database on the shared SQL Server container. It only sets `Database:Provider=SqlServer` and `ConnectionStrings:Quotes`. The app's own startup runs `MigrateAsync()` with the SQL Server migrations, and disposing the factory drops the database.
+- `SqlServerContainerFixture` starts one SQL Server 2022 container per test run with Testcontainers and shares it through an xUnit collection fixture (`[Collection(SqlServerCollection.Name)]`). The port and the `sa` password are generated at runtime, so no secret is stored.
+- The test classes are abstract with a `CreateFactory()` hook. `Sqlite/` and `SqlServer/` hold one-line subclasses tagged `[Trait("Db", "Sqlite" | "SqlServer")]`, so every `[Fact]` runs on both databases.
 - The fake clock starts at the real current time. JwtBearer checks token expiry against real time, so a clock far from now would make every token fail with `401`.
-- Every test creates its own factory (`await using var factory = new QuotesApiFactory();`), so each test has a fresh database and its own `HttpClient`. There's no `IClassFixture`, because that would share one database across a class. `IsolationTests` proves it.
+- Every test creates its own factory (`await using var factory = CreateFactory();`), so each test has a fresh database and its own `HttpClient`. There's no `IClassFixture`, because that would share one database across a class. `IsolationTests` proves it on both databases.
+
+**Database provider.** `Database:Provider` is `Sqlite` (default, `quotes.db`) or `SqlServer` (needs `ConnectionStrings:Quotes`). Each provider has its own context type and migrations: `QuoteDbContext` → `Migrations/`, `SqlServerQuoteDbContext` → `Migrations/SqlServer/`. After a model change, add a migration for **both**:
+
+```
+dotnet ef migrations add <Name> --context QuoteDbContext
+dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir Migrations/SqlServer
+```
 - Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)` (pass scopes to get a read-only token, for example), and `LoginAsync`.
 
 ## Project structure
@@ -321,6 +336,9 @@ How `Quotes.Tests.Integration` works:
 ```
 QuotesApi/
 ├── Program.cs                         # startup: registers services, migrates, maps endpoints
+├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
+├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
+├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
 ├── Models/Quote.cs                    # database entity
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
@@ -355,11 +373,16 @@ Quotes.Tests.Unit/
 ├── Auth/                              # JwtOptions(Validator)Tests, EntraOptionsValidatorTests,
 │                                      # TokenServiceTests, RefreshTokenServiceTests
 Quotes.Tests.Integration/
-├── Infrastructure/QuotesApiFactory.cs # WebApplicationFactory: in-memory SQLite + fake IClock, test helpers
+├── Infrastructure/QuotesApiFactory.cs # abstract WebApplicationFactory: fake IClock, test JWT key, helpers
+├── Infrastructure/SqliteQuotesApiFactory.cs    # in-memory SQLite database per factory
+├── Infrastructure/SqlServerQuotesApiFactory.cs # quotes_<guid> database on the container, dropped on dispose
+├── Infrastructure/SqlServerContainerFixture.cs # Testcontainers SQL Server 2022, one per run (collection fixture)
 ├── Infrastructure/FakeClock.cs        # IClock with a settable UtcNow
 ├── Infrastructure/MigrationsTests.cs  # every migration applied, none pending
 ├── QuotesEndpointsTests.cs            # list, paging 400, 404, POST 401/201/400/403, DELETE 204/403
 ├── AuthEndpointsTests.cs              # login 200/401/400, refresh -> logout -> refresh 401
 ├── CollectionsEndpointsTests.cs       # add existing/missing quote 200/404, another user's edit 403
 ├── IsolationTests.cs                  # two tests each expect exactly one quote: no shared database
+├── Sqlite/SqliteTests.cs              # runs the 5 abstract classes on SQLite    [Trait Db=Sqlite]
+├── SqlServer/SqlServerTests.cs        # runs the 5 abstract classes on SQL Server [Trait Db=SqlServer]
 ```

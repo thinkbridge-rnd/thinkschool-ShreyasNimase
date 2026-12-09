@@ -7,14 +7,17 @@ using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration;
 
-public class QuotesEndpointsTests
+// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
+public abstract class QuotesEndpointsTests
 {
+    protected abstract QuotesApiFactory CreateFactory();
+
     private const string Password = "test-password";
 
     [Fact]
     public async Task GetQuotes_EmptyDatabase_Returns200WithEmptyList()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var client = factory.CreateClient();   // anonymous: reading is public
 
         var response = await client.GetAsync("/api/quotes");
@@ -27,7 +30,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task GetQuotes_InvalidPageAndSize_Returns400ValidationProblem()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/quotes?page=0&size=500");
@@ -45,7 +48,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task GetQuoteById_UnknownId_Returns404()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/quotes/999");
@@ -56,7 +59,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task CreateQuote_WithoutToken_Returns401()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
@@ -67,7 +70,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task CreateQuote_WithToken_Returns201WithLocationAndFakeClockTime()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var user = await factory.CreateUserAsync("ada@test.local", Password);
         var client = factory.CreateAuthedClient(user);
 
@@ -90,7 +93,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task CreateQuote_EmptyAuthor_Returns400ProblemDetails()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var user = await factory.CreateUserAsync("ada@test.local", Password);
         var client = factory.CreateAuthedClient(user);
 
@@ -107,7 +110,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task CreateQuote_ReadOnlyScope_Returns403()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var user = await factory.CreateUserAsync("ada@test.local", Password);
         var client = factory.CreateAuthedClient(user, Policies.ScopeRead);   // logged in, but no quotes.write
 
@@ -119,7 +122,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task DeleteQuote_Owner_Returns204ThenGetReturns404()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var user = await factory.CreateUserAsync("ada@test.local", Password);
         var client = factory.CreateAuthedClient(user);
         var id = await CreateQuoteAsync(client);
@@ -134,7 +137,7 @@ public class QuotesEndpointsTests
     [Fact]
     public async Task DeleteQuote_NotTheOwner_Returns403()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var owner = await factory.CreateUserAsync("ada@test.local", Password);
         var other = await factory.CreateUserAsync("bob@test.local", Password);
         var id = await CreateQuoteAsync(factory.CreateAuthedClient(owner));

@@ -6,14 +6,17 @@ using QuotesApi.Endpoints;
 
 namespace Quotes.Tests.Integration;
 
-public class CollectionsEndpointsTests
+// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
+public abstract class CollectionsEndpointsTests
 {
+    protected abstract QuotesApiFactory CreateFactory();
+
     private const string Password = "test-password";
 
     [Fact]
     public async Task AddItem_ExistingAndMissingQuote_Returns200Then404()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var user = await factory.CreateUserAsync("ada@test.local", Password);
         var client = factory.CreateAuthedClient(user);
         var quoteId = await CreateQuoteAsync(client);
@@ -32,7 +35,7 @@ public class CollectionsEndpointsTests
     [Fact]
     public async Task AddItem_NotTheOwner_Returns403()
     {
-        await using var factory = new QuotesApiFactory();
+        await using var factory = CreateFactory();
         var owner = await factory.CreateUserAsync("ada@test.local", Password);
         var other = await factory.CreateUserAsync("bob@test.local", Password);
         var ownerClient = factory.CreateAuthedClient(owner);

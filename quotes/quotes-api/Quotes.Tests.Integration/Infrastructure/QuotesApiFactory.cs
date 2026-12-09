@@ -4,9 +4,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -21,25 +18,19 @@ using QuotesApi.Time;
 namespace Quotes.Tests.Integration.Infrastructure;
 
 // Boots the REAL app in memory (TestServer: no port, no network). Only two things are swapped:
-// the database (in-memory SQLite) and IClock (a fake). Routing, auth, policies, model binding,
-// EF Core, migrations and ProblemDetails all stay real.
+// the database and IClock (a fake). Routing, auth, policies, model binding, EF Core, migrations
+// and ProblemDetails all stay real.
 //
-// One factory = one connection = one database. Every test creates its own factory, so no test
-// can see another test's rows.
-public sealed class QuotesApiFactory : WebApplicationFactory<Program>
+// This base holds everything that does not depend on the database. The subclasses pick it:
+//   SqliteQuotesApiFactory    - in-memory SQLite, fast, no Docker
+//   SqlServerQuotesApiFactory - a fresh database on the shared SQL Server 2022 container
+// Either way: one factory = one database. Every test creates its own factory, so no test can see
+// another test's rows.
+public abstract class QuotesApiFactory : WebApplicationFactory<Program>
 {
     // Fixed 256-bit test key, so tests never depend on anyone's user-secrets (CI has none).
     public static readonly string TestJwtKey =
         Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
-
-    // An in-memory SQLite database exists only while a connection to it is open. We open one here
-    // and keep it open for the factory's lifetime; every DbContext in the app reuses it.
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-
-    public QuotesApiFactory()
-    {
-        _connection.Open();
-    }
 
     // Starts at the REAL current time, captured once. TokenService stamps iat/exp from IClock, but
     // JwtBearer validates exp/nbf against real time: a clock far from "now" would make every token
@@ -51,20 +42,18 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");            // not Development: skips UserSeeder and user-secrets
         builder.UseSetting("Jwt:Key", TestJwtKey);
 
-        // Runs AFTER Program.cs registered its services, so we remove the real ones and add ours.
+        ConfigureDatabase(builder);
+
+        // Runs AFTER Program.cs registered its services, so we remove the real one and add ours.
         builder.ConfigureTestServices(services =>
         {
-            // Both must go. Since EF Core 9, AddDbContext also registers an
-            // IDbContextOptionsConfiguration<T>; if it stays, the app's UseSqlite("quotes.db")
-            // is applied too and the tests silently hit the real file.
-            services.RemoveAll<DbContextOptions<QuoteDbContext>>();
-            services.RemoveAll<IDbContextOptionsConfiguration<QuoteDbContext>>();
-            services.AddDbContext<QuoteDbContext>(o => o.UseSqlite(_connection));
-
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(Clock);
         });
     }
+
+    // Each subclass points the app at its own, empty database.
+    protected abstract void ConfigureDatabase(IWebHostBuilder builder);
 
     // ---- helpers ----
 
@@ -120,17 +109,4 @@ public sealed class QuotesApiFactory : WebApplicationFactory<Program>
 
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset t) =>
         new(t.Ticks - t.Ticks % TimeSpan.TicksPerSecond, t.Offset);
-
-    // Close the connection last: that is what deletes the in-memory database.
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        if (disposing) _connection.Dispose();
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-        await _connection.DisposeAsync();
-    }
 }

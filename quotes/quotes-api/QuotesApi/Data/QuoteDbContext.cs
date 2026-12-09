@@ -9,6 +9,12 @@ public class QuoteDbContext : DbContext
     {
     }
 
+    // For provider-specific subclasses (SqlServerQuoteDbContext): they pass their own
+    // DbContextOptions<TSubclass>, which is not a DbContextOptions<QuoteDbContext>.
+    protected QuoteDbContext(DbContextOptions options) : base(options)
+    {
+    }
+
     public DbSet<Quote> Quotes => Set<Quote>();
 
     public DbSet<Collection> Collections => Set<Collection>();
@@ -35,6 +41,10 @@ public class QuoteDbContext : DbContext
     {
         items.WithOwner().HasForeignKey("CollectionId");
         items.HasKey("CollectionId", nameof(CollectionItem.QuoteId));
+        // QuoteId points at an existing quote; the app sets it. Without this, EF's convention makes
+        // the non-FK int key part database-generated -> IDENTITY on SQL Server, and every insert fails
+        // ("Cannot insert explicit value for identity column"). SQLite never showed it.
+        items.Property(i => i.QuoteId).ValueGeneratedNever();
     });
 });
 
