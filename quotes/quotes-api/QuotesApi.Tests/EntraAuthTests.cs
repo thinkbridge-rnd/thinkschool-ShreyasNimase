@@ -39,7 +39,9 @@ public class EntraAuthTests
         factory.Services.GetRequiredService<IOptions<EntraOptions>>().Value;
 
     // An access token shaped like an Entra v2 one: iss, aud, oid, scp.
-    private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials) =>
+    // Entra's scp is ONE space-separated string, e.g. "quotes.read quotes.write".
+    private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials,
+        string scp = Policies.ScopeWrite) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
@@ -48,7 +50,7 @@ public class EntraAuthTests
             Subject = new ClaimsIdentity(
             [
                 new Claim("oid", Guid.NewGuid().ToString()),
-                new Claim("scp", "access_as_user"),
+                new Claim("scp", scp),
             ]),
             SigningCredentials = credentials,
         });
@@ -104,6 +106,35 @@ public class EntraAuthTests
         var response = await PostWithToken(factory, token);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task EntraToken_WithoutWriteScope_Returns403()
+    {
+        await using var factory = CreateFactory();
+        var entra = Entra(factory);
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256), scp: Policies.ScopeRead);
+
+        var response = await PostWithToken(factory, token);
+
+        // Genuine Entra token (authentication passes), but scp lacks quotes.write.
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task EntraToken_WithSeveralScopesInOneString_Returns201()
+    {
+        await using var factory = CreateFactory();
+        var entra = Entra(factory);
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256),
+            scp: $"{Policies.ScopeRead} {Policies.ScopeWrite}");
+
+        var response = await PostWithToken(factory, token);
+
+        // Proves the policy splits scp on spaces. RequireClaim("scp", "quotes.write") would 403 here.
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     [Fact]

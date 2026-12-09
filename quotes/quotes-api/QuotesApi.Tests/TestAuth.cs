@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Auth;
 using QuotesApi.Data;
 using QuotesApi.Models;
@@ -50,5 +53,29 @@ public static class TestAuth
     {
         var options = services.GetRequiredService<IOptions<JwtOptions>>();
         return new TokenService(options, clock ?? new SystemClock()).CreateTokens(user).AccessToken;
+    }
+
+    // A valid local token (right key, issuer, audience, lifetime) carrying ONLY the scopes given.
+    // TokenService always grants read+write, so this is how a test gets "logged in, but not allowed":
+    // authentication passes, the policy fails -> 403, not 401.
+    public static string MintTokenWithScopes(IServiceProvider services, User user, params string[] scopes)
+    {
+        var o = services.GetRequiredService<IOptions<JwtOptions>>().Value;
+        var now = DateTime.UtcNow;
+
+        var claims = new List<Claim> { new(JwtRegisteredClaimNames.Sub, user.Id.ToString()) };
+        claims.AddRange(scopes.Select(s => new Claim("scope", s)));
+
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = o.Issuer,
+            Audience = o.Audience,
+            IssuedAt = now,
+            NotBefore = now,
+            Expires = now.AddMinutes(5),
+            Subject = new ClaimsIdentity(claims),
+            SigningCredentials = new SigningCredentials(
+                new SymmetricSecurityKey(o.GetKeyBytes()), SecurityAlgorithms.HmacSha256),
+        });
     }
 }

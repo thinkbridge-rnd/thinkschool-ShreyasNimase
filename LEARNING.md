@@ -69,3 +69,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: registered the API in Entra ID and added a second JwtBearer scheme (`Authority = https://login.microsoftonline.com/{tenant}/v2.0`), plus a policy scheme that picks my own JWT or Entra's by the token's `iss`. 4 new tests, run offline with a fake Entra key. A real token from `az account get-access-token` got `201 Created` from `POST /api/quotes`.
 - Learned: Entra signs with a private key and publishes the public keys, so my API needs no Entra secret, only the tenant and client IDs. Reading `iss` before validation is safe because it only picks which handler validates. Details are in the Quotes log.
+
+## Day 3 Piece 2: Authorization policies and claims
+
+- Done: two policies on the Quotes API. `can-write-quotes` (claim-based: the token must carry the `quotes.write` scope) guards POST. `can-delete-own-quote` (a custom `QuoteOwnerRequirement` + `QuoteOwnerHandler` that gets `IQuoteRepository` from DI) guards DELETE. Quotes now store an `OwnerId`. 6 new authorization tests and 2 new Entra tests, including 403 cases for both policies.
+- Learned: authentication is "who" (fails with 401) and authorization is "can they" (fails with 403). Endpoints should name a permission, not a role, so the rule lives in one place. Details are in the Quotes log.

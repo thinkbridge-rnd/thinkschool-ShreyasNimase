@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using QuotesApi.Auth;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
@@ -29,21 +31,22 @@ public static class QuoteEndpoints
         });
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
-    IClock clock, CancellationToken ct) =>
+    IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
 {
-    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime);
+    // The owner comes from the signed token, never from the request body (that could be faked).
+    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.GetUserId());
     if (result.Error is not null)
         return Results.Problem(title: "Business rule violated", detail: result.Error, statusCode: 400);
 
     var quote = await repo.AddAsync(result.Quote!, ct);
     return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
-}).RequireAuthorization();
+}).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
             return deleted ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization();
+        }).RequireAuthorization(Policies.CanDeleteOwnQuote);   // only the quote's owner
 
         return app;
     }

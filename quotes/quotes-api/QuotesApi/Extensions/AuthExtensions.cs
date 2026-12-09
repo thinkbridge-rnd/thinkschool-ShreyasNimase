@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -107,7 +108,29 @@ public static class AuthExtensions
                 };
             });
 
-        services.AddAuthorization();
+        // Authorization = "can they?". Endpoints name a policy; the rule lives only here.
+        services.AddAuthorization(options =>
+        {
+            // Claim-based: the token must grant quotes.write. Local tokens send it as "scope"
+            // (one claim per value); Entra sends "scp" as ONE space-separated string, e.g.
+            // "quotes.read quotes.write". RequireClaim("scope", "quotes.write") compares the
+            // whole value, so it would miss the Entra case. Split first, then look for the word.
+            options.AddPolicy(Policies.CanWriteQuotes, p => p
+                .RequireAuthenticatedUser()
+                .RequireAssertion(ctx => ctx.User.Claims
+                    .Where(c => c.Type is "scope" or "scp")
+                    .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    .Contains(Policies.ScopeWrite)));
+
+            // Custom: "you may delete only your own quote". A claim can't say that (it depends on
+            // which quote), so a requirement + handler checks it against the database.
+            options.AddPolicy(Policies.CanDeleteOwnQuote, p => p
+                .RequireAuthenticatedUser()
+                .AddRequirements(new QuoteOwnerRequirement()));
+        });
+
+        // Scoped, not singleton: the handler uses IQuoteRepository -> QuoteDbContext (one per request).
+        services.AddScoped<IAuthorizationHandler, QuoteOwnerHandler>();
         services.AddSingleton<ITokenService, TokenService>();
 
         // Scoped: it uses QuoteDbContext, which lives for one HTTP request.

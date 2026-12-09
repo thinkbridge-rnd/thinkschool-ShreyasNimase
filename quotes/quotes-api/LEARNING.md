@@ -113,3 +113,26 @@ Notes written after each stage.
 - Learned: tests can't get a real Entra token, and CI has no network. The tests swap in a `StaticConfigurationManager` with the real issuer and a fake RSA "Entra" key. The router and the issuer, audience and lifetime checks are the same as in production.
 - Tested with a real token: `az account get-access-token --resource api://{clientId}` then `curl -X POST /api/quotes` with `Authorization: Bearer ...` returned `201 Created`.
 - What would break this: an app registration still on v1 tokens, a token requested for another resource, no outbound access to `login.microsoftonline.com` (the keys can't be fetched), and a second tenant (the exact issuer match rejects it). Entra users have no row in `Users` and their `sub` doesn't match mine, so a future "current user" feature has to map `oid`.
+
+## Day 3 Piece 2: Authorization policies and claims
+
+- Added:
+  - `Policies` (policy and scope names as constants)
+  - `ClaimsPrincipal.GetUserId()` (`sub`, or `oid` for Entra)
+  - `quotes.read` + `quotes.write` scope claims in every local token
+  - `Quote.OwnerId`, set from the token in `Quote.Create` (migration `AddQuoteOwner`)
+  - two policies in `AddJwtAuth`: `can-write-quotes` on POST and `can-delete-own-quote` on DELETE
+  - `QuoteOwnerRequirement` + `QuoteOwnerHandler` (scoped, gets `IQuoteRepository` from DI)
+  - `TestAuth.MintTokenWithScopes`
+  - `AuthorizationTests` (6 tests), and 2 new `EntraAuthTests`
+- Learned: authentication and authorization are separate steps. A missing or invalid token is a 401 ("I don't know you"). A valid token without permission is a 403 ("I know you, but no"). Every 403 test uses a valid token, so it proves the policy failed and not the login.
+- Learned: policies, not roles. An endpoint only says `.RequireAuthorization(Policies.CanWriteQuotes)`. How that's checked lives in one place, so I can change the rule without touching endpoints. A role is a label that can be renamed or sent differently by each issuer.
+- Learned: `RequireClaim("scope", "quotes.write")` compares the whole claim value. My tokens send `scope` as a JSON array (one claim per value), but Entra sends `scp` as one string, `"quotes.read quotes.write"`, which would never match. So the policy uses `RequireAssertion`: read `scope` or `scp`, split on spaces, look for `quotes.write`. The test `EntraToken_WithSeveralScopesInOneString_Returns201` proves the split works.
+- Learned: a rule that depends on data ("only your own quote") can't be a claim. A requirement is just the rule's name. The handler holds the logic, comes from DI, and so can use the repository. For an endpoint policy, `context.Resource` is the `HttpContext`, so the handler reads `{id}` from the route. It fails closed: it never calls `Fail()`, it just doesn't call `Succeed()`. A missing quote is let through, so the endpoint answers 404 instead of a 403 that would hint the quote exists.
+- Learned: the owner comes from the signed token (`sub`/`oid`), never from the request body. Otherwise anyone could claim any quote. (`CreateCollectionRequest.OwnerId` still comes from the body. That's a gap to fix.)
+- Learned: the handler is scoped because it uses `IQuoteRepository` → `QuoteDbContext`, which is one per request.
+- What would break this:
+  - Quotes created before the migration have `OwnerId = ""`, so nobody can delete them.
+  - Every local user gets `quotes.write`, and removing it only takes effect when their token expires.
+  - The same person via local login and via Entra is two different owners (`sub` vs `oid`).
+  - The handler and `DeleteAsync` each load the quote: 2 queries, and a small check-then-act gap (harmless here, since owners never change).
