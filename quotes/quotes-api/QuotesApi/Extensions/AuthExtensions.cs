@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Auth;
 
@@ -19,12 +20,54 @@ public static class AuthExtensions
             .Validate(o => o.GetKeyBytes().Length >= JwtOptions.MinKeyBytes, "Jwt:Key is too short.")
             .ValidateOnStart();
 
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer();
+        // Bind the "Entra" section. Both values are GUIDs from the app registration.
+        services.AddOptions<EntraOptions>()
+            .Bind(configuration.GetSection(EntraOptions.SectionName))
+            .Validate(o => Guid.TryParse(o.TenantId, out _), "Entra:TenantId must be a GUID.")
+            .Validate(o => Guid.TryParse(o.ClientId, out _), "Entra:ClientId must be a GUID.")
+            .ValidateOnStart();
+
+        // Two real validators plus a router. The router is the default, so every
+        // RequireAuthorization() goes through it without changes to the endpoints.
+        services.AddAuthentication(AuthSchemes.Selector)
+            .AddJwtBearer(AuthSchemes.Local)
+            .AddJwtBearer(AuthSchemes.Entra)
+            .AddPolicyScheme(AuthSchemes.Selector, "Local or Entra", o =>
+            {
+                // Pick the validator by the token's "iss". Reading it WITHOUT checking the signature is
+                // safe: this only chooses who validates. The chosen handler then checks signature,
+                // issuer, audience and lifetime, so a forged "iss" just lands on a handler that rejects it.
+                o.ForwardDefaultSelector = ctx =>
+                {
+                    string? header = ctx.Request.Headers.Authorization;
+                    if (header is not null && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var raw = header["Bearer ".Length..].Trim();
+                        var handler = new JsonWebTokenHandler();
+                        if (handler.CanReadToken(raw))
+                        {
+                            try
+                            {
+                                var entra = ctx.RequestServices.GetRequiredService<IOptions<EntraOptions>>().Value;
+                                if (handler.ReadJsonWebToken(raw).Issuer == entra.Issuer)
+                                    return AuthSchemes.Entra;
+                            }
+                            catch (ArgumentException)
+                            {
+                                // CanReadToken only checks the shape ("a.b.c"). Bad base64/JSON throws here;
+                                // fall through to Local so junk gets a 401, not a 500.
+                            }
+                        }
+                    }
+
+                    // No token, junk, or our own token: the local handler decides (and gives the usual 401).
+                    return AuthSchemes.Local;
+                };
+            });
 
         // Configure the bearer handler from the same JwtOptions the TokenService signs with,
         // so the signing key and the validation key can never differ.
-        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+        services.AddOptions<JwtBearerOptions>(AuthSchemes.Local)
             .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
             {
                 var o = jwt.Value;
@@ -40,6 +83,27 @@ public static class AuthExtensions
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(o.GetKeyBytes()),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],   // blocks alg=none / alg switching
+                };
+            });
+
+        // Entra handler: no key here. Authority points at Entra's OIDC metadata, and the handler
+        // downloads and caches Microsoft's public signing keys (JWKS) from it.
+        services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
+            .Configure<IOptions<EntraOptions>>((bearer, entra) =>
+            {
+                var e = entra.Value;
+                bearer.Authority = e.Authority;
+                bearer.MapInboundClaims = false;   // keep "oid"/"scp"/"tid" as-is
+                bearer.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = e.Issuer,   // only v2 tokens from OUR tenant
+                    ValidateAudience = true,
+                    // v2 tokens carry the client ID; some clients ask for the api:// URI instead.
+                    ValidAudiences = [e.ClientId, $"api://{e.ClientId}"],
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.FromMinutes(1),   // Microsoft's clock isn't ours; 0 is too strict
+                    ValidateIssuerSigningKey = true,
                 };
             });
 
