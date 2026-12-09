@@ -62,3 +62,41 @@ Notes written after each stage.
   2. `.Result` / `.Wait()`: they block a thread, can deadlock, and starve the thread pool. Use `await` all the way up.
   3. `ConfigureAwait(false)`: use it in reusable libraries. It's optional in ASP.NET Core apps because they have no `SynchronizationContext`.
   4. `async` with nothing to await: it builds a state machine for nothing. Make the method sync, or return `Task.FromResult`.
+
+## Day 2 Piece 3: Domain tests
+
+- Added: `QuotesApi.Tests.Domain`, a test project for `Collection`'s rules with no web host and no database: empty name, a name over 80 characters, the 51st item, a duplicate quote, removing a missing item, and add-then-remove. `RemoveItem` now throws on a missing item instead of doing nothing silently.
+- Learned: domain tests are plain `new Collection(...)` plus method calls, so they run in milliseconds and test the rules directly. Writing the tests found a real gap: removing an item that wasn't there quietly succeeded, which hides caller bugs. `[Theory]` with `[InlineData]` runs one test for several bad inputs (null, empty, spaces).
+
+## Day 2 Piece 4: Rich Quote model
+
+- Added: `Quote.Create(...)` factory with private setters, `Text` that can't change after creation, and soft delete (`IsDeleted` plus a global `HasQueryFilter`).
+- Learned: a rich model protects its own rules. The only way to make a `Quote` is `Create`, which trims and checks the lengths, so an invalid quote can't exist. Soft delete keeps the row but hides it: the query filter adds `WHERE NOT IsDeleted` to every query, so endpoints can't forget it. Deleting twice is a `DomainException`, because it's a caller mistake.
+
+## Day 2 Piece 5: JWT, OAuth 2, OIDC: what each is for
+
+- Learned: three terms that get mixed up.
+  - **JWT** is a token *format*: signed JSON, readable by anyone, changeable by no one without the key. My API's own access tokens are JWTs, and so are Entra ID's tokens. A JWT is only as safe as how it's minted, validated and rotated.
+  - **OAuth 2** is a *delegation* protocol: "the user lets app A call API B for them". It gives out an `access_token` meant for the API. It was never designed to say who the user is.
+  - **OIDC** (OpenID Connect) is the *authentication* layer on top of OAuth 2. It adds the `id_token` (a JWT) that says who signed in. Entra ID, Google, GitHub and Auth0 all speak OIDC.
+- Learned: which token goes where. The `id_token` is for the client app (its `aud` is the app's client ID). The `access_token` goes to the API on every request (its `aud` is the API). The `refresh_token` goes only to the token endpoint, never to an API.
+- Exercise: a SPA signs users in with Microsoft Entra ID. What does it send to my API? **An `access_token` from Entra, which my API validates against Entra's JWKS** (its public signing keys), checking signature, `iss`, `aud` and `exp`. Not the `id_token` (wrong audience), not my own custom JWT (an extra issuer to secure, and it loses Entra's MFA and revocation), and not the refresh token.
+- Learned: when to use what. For the Quotes API on its own: my own short-lived JWT access tokens (15 min) plus rotating refresh tokens (7 days), which is piece 7. For sign-in with an external identity provider (SSO): OIDC, and the API only validates the provider's access tokens.
+
+## Day 2 Piece 6: JWT auth with my own issuer
+
+- Added: `POST /api/auth/login`, a `Users` table (unique email, BCrypt `PasswordHash`), a dev user seeded from user-secrets, `TokenService` (HS256), `AddJwtBearer()`, and `RequireAuthorization()` on POST and DELETE. GET stays open.
+- Learned: authentication is "who are you?" (`UseAuthentication` reads the Bearer token) and authorization is "are you allowed?" (`UseAuthorization` enforces `RequireAuthorization`). The order in `Program.cs` matters.
+- Learned: a JWT is signed, not encrypted. Anyone can read it, but nobody can change it without the key. The key is 256 bits, lives in user-secrets, and is checked at startup. Validation checks issuer, audience, lifetime and signature, with `ClockSkew = 0` (the default 5 minutes would let an expired token work) and HS256 only (blocks `alg=none`).
+- Learned: passwords use BCrypt because it is slow and salted. An unknown email still runs a BCrypt check on a dummy hash, so the response time doesn't reveal which emails exist. Wrong email and wrong password give the same 401.
+
+## Day 2 Piece 7: Refresh tokens with rotation and reuse detection
+
+- Added: `RefreshToken` model and `RefreshTokens` table (`TokenHash`, `UserId`, `FamilyId`, `CreatedAt`, `ExpiresAt`, `RevokedAt`, `ReplacedByTokenHash`), `RefreshTokenService` (issue, rotate, revoke), `POST /api/auth/refresh`, `POST /api/auth/logout`, `Jwt:RefreshTokenDays` (7), and `RefreshTokenTests` (7 tests).
+- Learned: two tokens, two jobs. The access token (15 min) is a stateless JWT, fast but impossible to cancel, so it's short. The refresh token (7 days) is stored on the server, so it can be revoked, expired and tracked.
+- Learned: store only a hash. If the database leaks, the attacker gets nothing usable. SHA-256 is right here and BCrypt isn't: the token is 64 random bytes, so it can't be guessed, and SHA-256 always gives the same hash, so the token can be looked up with `WHERE TokenHash = ...`. BCrypt's random salt would make lookup impossible.
+- Learned: rotation means every refresh token is single-use. Using R1 burns it (`RevokedAt`, `ReplacedByTokenHash`) and returns R2. All tokens from one login share a `FamilyId`.
+- Learned: reuse detection. A token that was already replaced should never come back. If it does, two parties hold it, and the server can't tell which is the thief, so it revokes the whole family and logs a `SECURITY` warning. The order of checks matters: "was it rotated?" must come before "is it active?", or reuse looks like an ordinary expired token and goes unnoticed. Other logins (other families) keep working.
+- Learned: the same 401 for invalid and reuse, so an attacker learns nothing. Logout always returns 204 (idempotent, and it doesn't reveal which tokens exist). The new row and the burned old row are saved in one `SaveChangesAsync`, so they happen together or not at all.
+- Learned: SQLite can't compare `DateTimeOffset` in SQL, so expiry is checked in C# (`token.IsActive(now)`) after loading the row. A `MutableClock` in the tests moves time forward 8 days to test expiry.
+- What would break this: two refreshes at the same moment with the same token (a race), access tokens still working for up to 15 minutes after logout, and a table that grows forever without a cleanup job.

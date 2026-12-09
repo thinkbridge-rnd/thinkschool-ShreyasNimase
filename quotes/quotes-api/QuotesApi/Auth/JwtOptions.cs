@@ -9,6 +9,7 @@ public sealed class JwtOptions
     public string Audience { get; init; } = "";
     public string Key { get; init; } = "";   // base64, comes from user-secrets / env vars, never appsettings
     public int AccessTokenMinutes { get; init; } = 15;
+    public int RefreshTokenDays { get; init; } = 7;
 
     public byte[] GetKeyBytes()
     {

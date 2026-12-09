@@ -15,6 +15,7 @@ public static class AuthExtensions
             .Validate(o => !string.IsNullOrWhiteSpace(o.Issuer), "Jwt:Issuer is required.")
             .Validate(o => !string.IsNullOrWhiteSpace(o.Audience), "Jwt:Audience is required.")
             .Validate(o => o.AccessTokenMinutes > 0, "Jwt:AccessTokenMinutes must be positive.")
+            .Validate(o => o.RefreshTokenDays > 0, "Jwt:RefreshTokenDays must be positive.")
             .Validate(o => o.GetKeyBytes().Length >= JwtOptions.MinKeyBytes, "Jwt:Key is too short.")
             .ValidateOnStart();
 
@@ -44,6 +45,9 @@ public static class AuthExtensions
 
         services.AddAuthorization();
         services.AddSingleton<ITokenService, TokenService>();
+
+        // Scoped: it uses QuoteDbContext, which lives for one HTTP request.
+        services.AddScoped<IRefreshTokenService, RefreshTokenService>();
 
         return services;
     }
