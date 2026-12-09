@@ -17,7 +17,7 @@ public static class AuthEndpoints
         var group = app.MapGroup("/api/auth");
 
         group.MapPost("/login", async (LoginRequest request, QuoteDbContext db,
-            ITokenService tokens, CancellationToken ct) =>
+            IRefreshTokenService refreshTokens, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (string.IsNullOrWhiteSpace(request.Email)) errors["email"] = ["email is required."];
@@ -36,10 +36,43 @@ public static class AuthEndpoints
             if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
                 return Results.Unauthorized();
 
-            var t = tokens.CreateTokens(user);
+            // Every login starts a new token family (phone and laptop = two independent chains).
+            var t = await refreshTokens.IssueAsync(user, Guid.NewGuid(), ct);
             return Results.Ok(new LoginResponse(t.AccessToken, t.RefreshToken, t.ExpiresIn));
+        });
+
+        group.MapPost("/refresh", async (RefreshRequest request,
+            IRefreshTokenService refreshTokens, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.RefreshToken))
+                return MissingRefreshToken();
+
+            var result = await refreshTokens.RotateAsync(request.RefreshToken, ct);
+
+            // Invalid and ReuseDetected both give a plain 401: never tell the caller WHY it failed.
+            // Reuse is already logged as a security event inside the service.
+            return result.Status == RefreshStatus.Success
+                ? Results.Ok(new LoginResponse(result.Tokens!.AccessToken, result.Tokens.RefreshToken, result.Tokens.ExpiresIn))
+                : Results.Unauthorized();
+        });
+
+        group.MapPost("/logout", async (RefreshRequest request,
+            IRefreshTokenService refreshTokens, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.RefreshToken))
+                return MissingRefreshToken();
+
+            // 204 even for unknown tokens: idempotent, and it doesn't reveal which tokens exist.
+            await refreshTokens.RevokeAsync(request.RefreshToken, ct);
+            return Results.NoContent();
         });
 
         return app;
     }
+
+    private static IResult MissingRefreshToken() =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["refresh_token"] = ["refresh_token is required."],
+        });
 }

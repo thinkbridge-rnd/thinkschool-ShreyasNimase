@@ -44,3 +44,23 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 ## Day 2 Piece 2: async/await with cancellation through layers
 
 - Done: checked that the token flows endpoint → repository → EF Core, client aborts now return 499, and a test cancels a request partway through and checks that nothing was saved. Details, including the four async traps, are in the Quotes log.
+
+## Day 2 Piece 3: Domain tests
+
+- Done: a separate `QuotesApi.Tests.Domain` project that tests `Collection`'s rules with no web host or database. `RemoveItem` now throws on a missing item. Details are in the Quotes log.
+
+## Day 2 Piece 4: Rich Quote model
+
+- Done: `Quote.Create` factory, `Text` that can't change after creation, and soft delete with a global query filter. Details are in the Quotes log.
+
+## Day 2 Piece 5: JWT, OAuth 2, OIDC: what each is for
+
+- Learned: JWT is a token format, OAuth 2 is delegation (access tokens for APIs), and OIDC is authentication on top of OAuth 2 (the `id_token`). For a SPA signing in with Entra ID, the API receives Entra's `access_token` and validates it against Entra's JWKS, never the `id_token` or the refresh token. Details are in the Quotes log.
+
+## Day 2 Piece 6: JWT auth with my own issuer
+
+- Done: `POST /api/auth/login`, BCrypt users, HS256 tokens from my own issuer, and POST/DELETE locked behind `RequireAuthorization()`. Details are in the Quotes log.
+
+## Day 2 Piece 7: Refresh tokens with rotation and reuse detection
+
+- Done: refresh tokens stored as SHA-256 hashes, rotated on every refresh, `POST /api/auth/refresh` and `/logout`, and reuse detection that revokes the whole token family and logs a `SECURITY` warning. 7 new tests, including `Refresh_ReusedToken_RevokesWholeChain`. Details are in the Quotes log.

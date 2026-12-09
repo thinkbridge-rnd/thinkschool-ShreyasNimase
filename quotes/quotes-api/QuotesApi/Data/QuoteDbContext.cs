@@ -15,6 +15,8 @@ public class QuoteDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
 
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Quote>(entity =>
@@ -40,6 +42,19 @@ public class QuoteDbContext : DbContext
             entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength).IsRequired();
             entity.HasIndex(u => u.Email).IsUnique();          // one account per email, enforced by the database
             entity.Property(u => u.PasswordHash).IsRequired();
+        });
+
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();   // SHA-256 = 64 hex chars
+            entity.HasIndex(t => t.TokenHash).IsUnique();     // lookup by hash on every refresh
+            entity.HasIndex(t => t.FamilyId);                 // revoke the whole chain in one query
+            entity.Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);            // deleting a user deletes their tokens
         });
     }
 }
