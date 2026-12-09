@@ -262,8 +262,9 @@ Covered by `AuthorizationTests` (read-only scope, no scope, own quote, someone
 else's quote, missing quote), `EntraAuthTests` (`scp` without write gives `403`;
 `"quotes.read quotes.write"` gives `201`), `CollectionAuthorizationTests` (401/403/2xx
 for collections, owner taken from the token, missing collection gives `404`) and
-`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs both test
-projects on every push and pull request that touches `quotes/`, with no secrets.
+`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs all three test
+projects on every push and pull request that touches `quotes/`, with no secrets
+(see [Tests](#tests)).
 
 **Known limits (what would break this):**
 
@@ -281,6 +282,30 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/log
 curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "@good.json"
 ```
 
+## Tests
+
+Three test projects, run in this order by CI (fastest first, the testing pyramid):
+
+| Project                  | Kind        | What it tests                                                       | Tools                                  |
+| ------------------------ | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
+| `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
+| `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
+| `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
+
+```
+dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
+dotnet test QuotesApi.Tests.Domain
+dotnet test QuotesApi.Tests
+```
+
+Conventions in `Quotes.Tests.Unit`:
+
+- One test class per production class, e.g. `RefreshTokenServiceTests` for `RefreshTokenService`.
+- Names follow `Method_StateUnderTest_ExpectedBehavior`, e.g. `RotateAsync_ReusedRotatedToken_RevokesWholeFamily`.
+- Every test has `// Arrange`, `// Act` and `// Assert` sections and builds everything it needs itself, with no constructor setup and no shared fields.
+- `[Theory]` + `[InlineData]` for the same rule with several inputs.
+- Time comes from `TestDoubles/FakeClock` (settable `UtcNow`). `ITokenService` is an NSubstitute stub. `RefreshTokenService` tests each get their own SQLite in-memory database.
+
 ## Project structure
 
 ```
@@ -292,7 +317,9 @@ QuotesApi/
 ├── Dtos/QuoteDtos.cs
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse / RefreshRequest (snake_case JSON)
 ├── Auth/JwtOptions.cs                 # "Jwt" config section + key check
+├── Auth/JwtOptionsValidator.cs        # "Jwt" startup rules (IValidateOptions), reports every failure
 ├── Auth/EntraOptions.cs               # "Entra" config section; Authority/Issuer built from the tenant
+├── Auth/EntraOptionsValidator.cs      # "Entra" startup rules: TenantId and ClientId must be GUIDs
 ├── Auth/AuthSchemes.cs                # scheme names: LocalJwt, Entra, LocalOrEntra
 ├── Auth/TokenService.cs               # mints HS256 access tokens + opaque refresh tokens
 ├── Auth/RefreshTokenService.cs        # issue, rotate, revoke; reuse detection kills the family
@@ -312,4 +339,9 @@ QuotesApi.Tests/
 ├── AuthorizationTests.cs              # 403 when a policy fails: missing scope, someone else's quote
 ├── CollectionAuthorizationTests.cs    # 401/403/2xx for collections, owner from token, 404 not 403
 ├── EndpointPolicyGuardTests.cs        # every mutating endpoint names a policy or is explicitly public
+Quotes.Tests.Unit/
+├── TestDoubles/FakeClock.cs           # IClock with a settable UtcNow
+├── Models/                            # QuoteTests, UserTests, RefreshTokenTests
+├── Auth/                              # JwtOptions(Validator)Tests, EntraOptionsValidatorTests,
+│                                      # TokenServiceTests, RefreshTokenServiceTests
 ```

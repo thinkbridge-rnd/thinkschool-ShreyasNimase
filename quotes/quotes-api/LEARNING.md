@@ -157,3 +157,29 @@ Notes written after each stage.
   - Collections created before this piece keep whatever owner the request body sent.
   - The handler and the endpoint each load the collection: 2 queries per item change.
   - The CI `paths` filter means a change outside `quotes/` that affects the build (e.g. a root `Directory.Build.props`) won't trigger it.
+
+## Day 3 Piece 4: Unit tests with xUnit, FluentAssertions and NSubstitute
+
+- Added:
+  - `Quotes.Tests.Unit`: xUnit + FluentAssertions + NSubstitute, referencing `QuotesApi`
+  - `TestDoubles/FakeClock`: a hand-written `IClock` whose `UtcNow` the test sets and moves forward
+  - 8 test classes, one per production class:
+    - `QuoteTests`, `UserTests`, `RefreshTokenTests`, `JwtOptionsTests`
+    - `JwtOptionsValidatorTests`, `EntraOptionsValidatorTests`
+    - `TokenServiceTests`, `RefreshTokenServiceTests`
+
+    That's 46 methods and 69 cases, all passing in about 4 s.
+  - `JwtOptionsValidator` and `EntraOptionsValidator` (`IValidateOptions<T>`), replacing the inline `.Validate(lambda)` calls in `AuthExtensions`. `.Bind` and `.ValidateOnStart` stay.
+  - A "Unit tests" step in `.github/workflows/quotes-api.yml`, before the domain and integration tests.
+- Learned: the testing pyramid. This piece has 69 unit cases in about 4 s, against 37 integration tests in about 12 s. Unit tests pin each rule (every guard, every boundary like 200 vs 201 chars or "exactly at `ExpiresAt`"), so there can be many of them. Integration tests stay few and prove the wiring: DI, middleware, HTTP status codes.
+- Learned: write code so it can be tested. The options rules were lambdas inside DI setup, so the only way to test them was to start the whole app. As an `IValidateOptions<T>` class they are a plain `Validate(name, options)` call. A bonus: the validator collects every failure, so a broken config reports all its problems at once. A bad `Jwt:Key` used to crash startup with a raw `InvalidOperationException`; now it is a normal options validation failure with the same message.
+- Learned: fake vs mock. `FakeClock` is a fake: a real tiny implementation with state I control. `ITokenService` is an NSubstitute stub, so the test knows the raw refresh token that comes back (`"refresh-2"`) and can look up its hash. `DidNotReceive().CreateTokens(...)` proves that a rejected refresh never mints new tokens.
+- Learned: AAA with no hidden setup. Each test reads top to bottom, with no constructor, no shared fields and no `[SetUp]` to scroll to, so a failing test explains itself. The cost is some repetition, which is fine in tests. The one helper, `NewInMemoryDb()`, is called visibly in every test that uses it.
+- Learned: `RefreshTokenService` uses the concrete `QuoteDbContext`, so its tests need a real database. SQLite `:memory:` is the same provider as production, and each test gets its own. The connection must stay open or the database disappears, and `contextOwnsConnection: true` closes it when the context is disposed.
+- Learned: `[Theory]` + `[InlineData]` runs one test body for many inputs, including `null` for a `string?` parameter. Each case shows up separately in the test output, so a failure names the exact input.
+- What would break this:
+  - The tests assert exact error messages, so rewording a message breaks them. That's on purpose, because the API returns those messages to callers, but it is a cost.
+  - Unit tests build classes with `new` and stub `ITokenService`, so a missing or wrong DI registration passes here. Only the integration tests catch it.
+  - The `RefreshTokenService` tests depend on EF Core and SQLite, so they're slower than pure unit tests (the first one takes about 2 s to warm up EF). A repository interface would let them use a stub instead.
+  - `Quote.Create` is tested both here and in `QuotesApi.Tests.Domain` (`QuoteTests` in each), so a rule change means updating two places until the projects are merged.
+  - Nothing tests two refreshes racing with the same token. Unit tests run one call at a time.

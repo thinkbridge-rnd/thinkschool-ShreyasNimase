@@ -78,3 +78,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 ## Day 3 Piece 3: Lockdown
 
 - Done: a secure-by-default fallback policy (public endpoints opt out with `.AllowAnonymous()`), `can-edit-own-collection` (write scope + owner) on the collections endpoints with the owner taken from the token, a guard test that fails naming any mutating endpoint without a policy, and a GitHub Actions workflow that runs both Quotes test projects with no secrets. Details are in the Quotes log.
+
+## Day 3 Piece 4: Unit tests with xUnit, FluentAssertions and NSubstitute
+
+- Done: a new `Quotes.Tests.Unit` project with 69 test cases (46 methods), one test class per production class, named `Method_StateUnderTest_ExpectedBehavior`, AAA in every test and no shared setup. It covers `Quote.Create`, `User`, `RefreshToken`, `JwtOptions`, two new options validators (pulled out of `AuthExtensions` so they can be tested), `TokenService` with a fake clock, and refresh-token reuse detection. The whole suite runs in about 4 s, and CI runs it first.
+- Learned: the testing pyramid is about speed and focus. Unit tests check one rule each in milliseconds, so many of them are cheap. The slower integration tests prove the pieces are wired together. A lambda inside DI setup can't be unit-tested, but a class can. Details are in the Quotes log.
