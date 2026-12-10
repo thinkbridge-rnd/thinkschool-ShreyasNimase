@@ -1,6 +1,8 @@
 namespace QuotesApi.Auth;
 
-public sealed class JwtOptions
+// A record: options are a value, so two instances with the same settings are equal.
+// The binder fills init-only properties and parses TimeSpan from "hh:mm:ss" / "d.hh:mm:ss".
+public sealed record JwtOptions
 {
     public const string SectionName = "Jwt";
     public const int MinKeyBytes = 32;   // 256 bits, required for HS256
@@ -8,8 +10,8 @@ public sealed class JwtOptions
     public string Issuer { get; init; } = "";
     public string Audience { get; init; } = "";
     public string Key { get; init; } = "";   // base64, comes from user-secrets / env vars, never appsettings
-    public int AccessTokenMinutes { get; init; } = 15;
-    public int RefreshTokenDays { get; init; } = 7;
+    public TimeSpan AccessTokenLifetime { get; init; } = TimeSpan.FromMinutes(15);
+    public TimeSpan RefreshTokenLifetime { get; init; } = TimeSpan.FromDays(7);
 
     public byte[] GetKeyBytes()
     {

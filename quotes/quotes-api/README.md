@@ -23,10 +23,21 @@ dotnet user-secrets set "SeedUser:Email" "admin@quotes.local"
 dotnet user-secrets set "SeedUser:Password" "<choose one>"
 ```
 
-`Jwt:Issuer`, `Jwt:Audience`, `Jwt:AccessTokenMinutes` (default 15) and
-`Jwt:RefreshTokenDays` (default 7) are in `appsettings.json`. The app refuses to start if `Jwt:Key` is missing or shorter
-than 32 bytes. In Development, the seed user is created at startup if it does
-not exist (password stored as a BCrypt hash).
+`Jwt:Issuer`, `Jwt:Audience`, `Jwt:AccessTokenLifetime` (`"00:15:00"`) and
+`Jwt:RefreshTokenLifetime` (`"7.00:00:00"`, days before the dot) are in `appsettings.json`.
+The app refuses to start if `Jwt:Key` is missing or shorter than 32 bytes, if a lifetime
+is not positive, or if the access lifetime is not shorter than the refresh lifetime.
+In Development, the seed user is created at startup if it does not exist (password
+stored as a BCrypt hash).
+
+**Where config comes from** (later wins): `appsettings.json` → `appsettings.{Environment}.json`
+→ user-secrets (Development only) → environment variables. An env var uses `__` for `:`,
+e.g. `$env:Jwt__AccessTokenLifetime = "00:05:00"`. In Azure, `Jwt:Key` would be a Key Vault
+secret named `Jwt--Key`, loaded by the existing `KeyVault:Uri` provider.
+
+**Live reload:** `Jwt:AccessTokenLifetime` and `Jwt:RefreshTokenLifetime` are re-read when
+`appsettings.json` changes, with no restart. Issuer, audience and key are read once at startup
+(the bearer validator uses them too), so changing them needs a restart.
 
 The API also accepts **Microsoft Entra ID** tokens (see [Entra ID](#entra-id-second-issuer)).
 `Entra:TenantId` and `Entra:ClientId` are in `appsettings.json`: they are public
@@ -473,7 +484,7 @@ QuotesApi/
 ├── Auth/RefreshTokenService.cs        # issue, rotate, revoke; reuse detection kills the family
 ├── Auth/UserSeeder.cs                 # creates the dev login user from user-secrets
 ├── Auth/Policies.cs                   # policy names + scope names as constants
-├── Auth/ClaimsPrincipalExtensions.cs  # GetUserId(): "sub", or "oid" for Entra
+├── Auth/ClaimsPrincipalExtensions.cs  # C# 14 extension property user.UserId: "sub", or "oid" for Entra
 ├── Auth/QuoteOwnerRequirement.cs      # the rule "caller owns the quote" (marker only)
 ├── Auth/QuoteOwnerHandler.cs          # decides it: loads the quote via IQuoteRepository from DI
 ├── Auth/CollectionOwnerRequirement.cs # the rule "caller owns the collection" (marker only)

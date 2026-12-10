@@ -34,7 +34,7 @@ public static class QuoteEndpoints
     IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
 {
     // The owner comes from the signed token, never from the request body (that could be faked).
-    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.GetUserId());
+    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.UserId);
     if (result.Error is not null)
         return Results.Problem(title: "Business rule violated", detail: result.Error, statusCode: 400);
 

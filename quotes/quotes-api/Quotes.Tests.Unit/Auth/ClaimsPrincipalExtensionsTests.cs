@@ -10,7 +10,7 @@ public class ClaimsPrincipalExtensionsTests
     [InlineData(null, "entra-1", "entra-1")]    // Entra token: oid
     [InlineData("user-1", "entra-1", "user-1")] // both: sub wins (decides who owns a quote)
     [InlineData(null, null, null)]              // neither: no identity
-    public void GetUserId_GivenSubAndOid_ReturnsExpectedId(string? sub, string? oid, string? expected)
+    public void UserId_GivenSubAndOid_ReturnsExpectedId(string? sub, string? oid, string? expected)
     {
         // Arrange
         var claims = new List<Claim>();
@@ -19,7 +19,7 @@ public class ClaimsPrincipalExtensionsTests
         var user = new ClaimsPrincipal(new ClaimsIdentity(claims));
 
         // Act
-        var userId = user.GetUserId();
+        var userId = user.UserId;
 
         // Assert
         userId.Should().Be(expected);

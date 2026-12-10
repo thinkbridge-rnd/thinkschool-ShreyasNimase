@@ -13,8 +13,8 @@ public class JwtOptionsValidatorTests
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = 15,
-            RefreshTokenDays = 7,
+            AccessTokenLifetime = TimeSpan.FromMinutes(15),
+            RefreshTokenLifetime = TimeSpan.FromDays(7),
         };
         var validator = new JwtOptionsValidator();
 
@@ -28,8 +28,8 @@ public class JwtOptionsValidatorTests
     [Theory]
     [InlineData("", "quotes-clients", 15, 7, "Jwt:Issuer is required.")]
     [InlineData("quotes-api", "  ", 15, 7, "Jwt:Audience is required.")]
-    [InlineData("quotes-api", "quotes-clients", 0, 7, "Jwt:AccessTokenMinutes must be positive.")]
-    [InlineData("quotes-api", "quotes-clients", 15, -1, "Jwt:RefreshTokenDays must be positive.")]
+    [InlineData("quotes-api", "quotes-clients", 0, 7, "Jwt:AccessTokenLifetime must be positive.")]
+    [InlineData("quotes-api", "quotes-clients", 15, -1, "Jwt:RefreshTokenLifetime must be positive.")]
     public void Validate_OneRuleBroken_FailsWithThatMessage(
         string issuer, string audience, int accessMinutes, int refreshDays, string expectedMessage)
     {
@@ -39,8 +39,9 @@ public class JwtOptionsValidatorTests
             Issuer = issuer,
             Audience = audience,
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = accessMinutes,
-            RefreshTokenDays = refreshDays,
+            // [InlineData] only takes constants, so the TimeSpans are built here.
+            AccessTokenLifetime = TimeSpan.FromMinutes(accessMinutes),
+            RefreshTokenLifetime = TimeSpan.FromDays(refreshDays),
         };
         var validator = new JwtOptionsValidator();
 
@@ -61,8 +62,8 @@ public class JwtOptionsValidatorTests
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[16]),
-            AccessTokenMinutes = 15,
-            RefreshTokenDays = 7,
+            AccessTokenLifetime = TimeSpan.FromMinutes(15),
+            RefreshTokenLifetime = TimeSpan.FromDays(7),
         };
         var validator = new JwtOptionsValidator();
 
@@ -83,8 +84,8 @@ public class JwtOptionsValidatorTests
             Issuer = "",
             Audience = "",
             Key = "",
-            AccessTokenMinutes = 0,
-            RefreshTokenDays = 0,
+            AccessTokenLifetime = TimeSpan.Zero,
+            RefreshTokenLifetime = TimeSpan.Zero,
         };
         var validator = new JwtOptionsValidator();
 
@@ -94,5 +95,30 @@ public class JwtOptionsValidatorTests
         // Assert
         result.Failed.Should().BeTrue();
         result.Failures.Should().HaveCount(5);
+    }
+
+    [Theory]
+    [InlineData("7.00:00:00")]   // equal to refresh: useless
+    [InlineData("15")]           // the typo: meant 15 minutes, TimeSpan reads 15 DAYS
+    public void Validate_AccessNotShorterThanRefresh_Fails(string access)
+    {
+        // Arrange
+        var options = new JwtOptions
+        {
+            Issuer = "quotes-api",
+            Audience = "quotes-clients",
+            Key = Convert.ToBase64String(new byte[32]),
+            AccessTokenLifetime = TimeSpan.Parse(access),   // the same parser the config binder uses
+            RefreshTokenLifetime = TimeSpan.FromDays(7),
+        };
+        var validator = new JwtOptionsValidator();
+
+        // Act
+        var result = validator.Validate(null, options);
+
+        // Assert
+        result.Failed.Should().BeTrue();
+        result.Failures.Should().ContainSingle()
+            .Which.Should().Be("Jwt:AccessTokenLifetime must be shorter than Jwt:RefreshTokenLifetime.");
     }
 }

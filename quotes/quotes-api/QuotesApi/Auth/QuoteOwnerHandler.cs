@@ -36,7 +36,7 @@ public sealed class QuoteOwnerHandler : AuthorizationHandler<QuoteOwnerRequireme
             return;
         }
 
-        var userId = context.User.GetUserId();
+        var userId = context.User.UserId;
         if (userId is not null && quote.OwnerId == userId)
             context.Succeed(requirement);
     }

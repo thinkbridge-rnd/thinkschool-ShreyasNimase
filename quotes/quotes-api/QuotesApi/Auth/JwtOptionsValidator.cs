@@ -14,10 +14,14 @@ public sealed class JwtOptionsValidator : IValidateOptions<JwtOptions>
             failures.Add("Jwt:Issuer is required.");
         if (string.IsNullOrWhiteSpace(options.Audience))
             failures.Add("Jwt:Audience is required.");
-        if (options.AccessTokenMinutes <= 0)
-            failures.Add("Jwt:AccessTokenMinutes must be positive.");
-        if (options.RefreshTokenDays <= 0)
-            failures.Add("Jwt:RefreshTokenDays must be positive.");
+        if (options.AccessTokenLifetime <= TimeSpan.Zero)
+            failures.Add("Jwt:AccessTokenLifetime must be positive.");
+        if (options.RefreshTokenLifetime <= TimeSpan.Zero)
+            failures.Add("Jwt:RefreshTokenLifetime must be positive.");
+        // A refresh token that dies before the access token it renews is useless. This also catches
+        // the classic TimeSpan typo: "15" binds as 15 DAYS, not minutes.
+        else if (options.AccessTokenLifetime >= options.RefreshTokenLifetime)
+            failures.Add("Jwt:AccessTokenLifetime must be shorter than Jwt:RefreshTokenLifetime.");
 
         // GetKeyBytes holds the key rules (present, base64, 32+ bytes). Keep its message.
         try

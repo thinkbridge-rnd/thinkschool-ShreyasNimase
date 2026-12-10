@@ -19,14 +19,16 @@ public sealed class RefreshTokenService : IRefreshTokenService
     private readonly ILogger<RefreshTokenService> _logger;
     private readonly TimeSpan _lifetime;
 
+    // Scoped, so IOptionsSnapshot: computed once per request, so one request sees one
+    // consistent value even if appsettings.json changes halfway through it.
     public RefreshTokenService(QuoteDbContext db, ITokenService tokens, IClock clock,
-        IOptions<JwtOptions> options, ILogger<RefreshTokenService> logger)
+        IOptionsSnapshot<JwtOptions> options, ILogger<RefreshTokenService> logger)
     {
         _db = db;
         _tokens = tokens;
         _clock = clock;
         _logger = logger;
-        _lifetime = TimeSpan.FromDays(options.Value.RefreshTokenDays);
+        _lifetime = options.Value.RefreshTokenLifetime;
     }
 
     public async Task<TokenPair> IssueAsync(User user, Guid familyId, CancellationToken ct)

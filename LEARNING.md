@@ -123,3 +123,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: the OTel pipeline also exports traces, metrics and logs to App Insights (`UseAzureMonitor`), with the connection string read from Key Vault through `DefaultAzureCredential`. Both are switched on only by config, so tests and CI never call Azure. Also a log search alert (avg `POST /api/quotes` > 500 ms over 5 min, by email) and the KQL for the slowest 10 requests. 206 tests green, coverage still 100% line.
 - Learned: Serilog needs `writeToProviders: true` for logs to reach OTel. A Development test host reads user-secrets, which leaked test traffic to Azure until `TestAuth` blanked the keys. HttpClient tracing caught the exporter's own uploads until I filtered the ingestion host. A new resource can lag several minutes, and the distro samples bursts. Details are in the Quotes log.
+
+## Day 4 Piece 7: Configuration and IOptions
+
+- Done: `JwtOptions` is a record with `TimeSpan` lifetimes. The singleton `TokenService` uses `IOptionsMonitor` (the lifetime reloads live), the scoped `RefreshTokenService` uses `IOptionsSnapshot`, and the bearer handler keeps `IOptions`. A new validator rule: access must be shorter than refresh. C# 14 extension property `user.UserId`. Tests for precedence (base → env file → env var) and for each interface's reload behaviour. 218 tests green, coverage still 100% line.
+- Learned: choose the options interface by the consumer's lifetime, and only make a setting live when nothing else depends on its old value. The issuer and key stay fixed because the validator reads them once. `ValidateOnStart` doesn't protect against a bad edit while running. Details are in the Quotes log.

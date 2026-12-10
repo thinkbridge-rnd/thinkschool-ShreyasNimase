@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Quotes.Tests.Unit.TestDoubles;
 using QuotesApi.Auth;
@@ -14,12 +13,12 @@ public class TokenServiceTests
         // Arrange
         var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
         var clock = new FakeClock(now);
-        var options = Options.Create(new JwtOptions
+        var options = new FakeOptionsMonitor<JwtOptions>(new JwtOptions
         {
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = 15,
+            AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -37,16 +36,16 @@ public class TokenServiceTests
     [InlineData(1, 60)]
     [InlineData(15, 900)]
     [InlineData(60, 3600)]
-    public void CreateTokens_GivenAccessTokenMinutes_ExpiresInIsMinutesTimesSixty(int minutes, int expectedSeconds)
+    public void CreateTokens_GivenAccessTokenLifetime_ExpiresInIsTotalSeconds(int minutes, int expectedSeconds)
     {
         // Arrange
         var clock = new FakeClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
-        var options = Options.Create(new JwtOptions
+        var options = new FakeOptionsMonitor<JwtOptions>(new JwtOptions
         {
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = minutes,
+            AccessTokenLifetime = TimeSpan.FromMinutes(minutes),
         });
         var sut = new TokenService(options, clock);
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -63,12 +62,12 @@ public class TokenServiceTests
     {
         // Arrange
         var clock = new FakeClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
-        var options = Options.Create(new JwtOptions
+        var options = new FakeOptionsMonitor<JwtOptions>(new JwtOptions
         {
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = 15,
+            AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -91,12 +90,12 @@ public class TokenServiceTests
     {
         // Arrange
         var clock = new FakeClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
-        var options = Options.Create(new JwtOptions
+        var options = new FakeOptionsMonitor<JwtOptions>(new JwtOptions
         {
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenMinutes = 15,
+            AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
         var user = User.Create("ana@example.com", "bcrypt-hash");

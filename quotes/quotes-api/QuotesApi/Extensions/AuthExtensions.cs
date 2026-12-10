@@ -155,5 +155,5 @@ public static class AuthExtensions
         .Contains(Policies.ScopeWrite);
 
     // The identity rule belongs in the policy, not only in the domain and handlers.
-    private static bool HasUserId(ClaimsPrincipal user) => user.GetUserId() is not null;
+    private static bool HasUserId(ClaimsPrincipal user) => user.UserId is not null;
 }
