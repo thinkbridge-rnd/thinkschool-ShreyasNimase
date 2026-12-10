@@ -93,3 +93,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: the API now supports SQL Server as well as SQLite (`Database:Provider`, default `Sqlite`), using `SqlServerQuoteDbContext` and its own migration set. `Quotes.Tests.Integration` runs its 19 tests twice: on in-memory SQLite and on a real SQL Server 2022 container started by Testcontainers. The container is shared by the run, and every test gets its own database. All 38 pass. CI runs SQLite, pulls the image, then runs SQL Server.
 - Learned: SQL Server caught a real bug that SQLite hid. EF made `CollectionItem.QuoteId` (part of a composite key) an `IDENTITY` column, so adding any quote to a collection would have been a 500 in production. The fix is `ValueGeneratedNever()`. Migrations belong to one provider, and `dotnet ef` matches a design-time factory for a derived context to its base context too. Details are in the Quotes log.
+
+## Day 4 Piece 1: CI with GitHub Actions
+
+- Done: `.github/workflows/ci.yml` runs restore, build and test on every push and on PRs to `main`, uploads TRX and coverage artifacts, and fails on any red test or line coverage below 70% (it's 97.9%). `main` requires the `build-and-test` check. It replaces `quotes-api.yml`.
+- Learned: CI reports, and branch protection enforces. Coverlet only records coverage; the 70% gate is a step I wrote myself. Details are in the Quotes log.
