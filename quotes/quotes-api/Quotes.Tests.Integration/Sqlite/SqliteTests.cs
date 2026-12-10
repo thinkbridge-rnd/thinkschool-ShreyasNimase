@@ -34,3 +34,9 @@ public sealed class SqliteIsolationTests : IsolationTests
 {
     protected override QuotesApiFactory CreateFactory() => new SqliteQuotesApiFactory();
 }
+
+[Trait("Db", "Sqlite")]
+public sealed class SqliteTracingTests : TracingTests
+{
+    protected override QuotesApiFactory CreateFactory() => new SqliteQuotesApiFactory();
+}

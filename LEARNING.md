@@ -113,3 +113,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: Serilog replaces the default logger. Levels per category live in config (`Microsoft.AspNetCore` at Warning, EF SQL shown only in Development), and middleware pushes a `CorrelationId` onto every log line of a request and returns it as `X-Correlation-ID`. 186 tests green, coverage still 100% line.
 - Learned: name it `CorrelationId`, not `TraceId`, because Serilog already has a built-in W3C `TraceId`. Use `await next()` inside the `using`, and don't use a static logger, because tests start several hosts. Details are in the Quotes log.
+
+## Day 4 Piece 5: OpenTelemetry tracing
+
+- Done: OTel tracing with ASP.NET Core, EF Core and HttpClient instrumentation, a custom `refresh-token.rotate` span, and OTLP export to a local Aspire dashboard (only when `OpenTelemetry:OtlpEndpoint` is set). Logs now print `TraceId`/`SpanId`. 196 tests green, coverage still 100% line.
+- Learned: `Activity` is .NET's span. The SDK only listens, so `StartActivity` returns null when nobody does (hence `?.`), and Serilog's `TraceId` equals the OTel one because both read `Activity.Current`. OTLP decouples the app from the viewer: any OTLP viewer works by changing only the compose file. Details are in the Quotes log.

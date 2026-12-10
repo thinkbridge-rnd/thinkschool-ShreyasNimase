@@ -1,0 +1,10 @@
+# Local trace viewer. Start: docker compose -f docker-compose.otel.yml up -d   UI: http://localhost:18888
+services:
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"   # local only: skips the login token
+    ports:
+      - "18888:18888"   # UI
+      - "4317:18889"    # OTLP gRPC: host 4317 (the API's exporter default) -> dashboard's 18889
+      - "4318:18890"    # OTLP HTTP

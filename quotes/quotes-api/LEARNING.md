@@ -297,3 +297,27 @@ Notes written after each stage.
   - `TraceIdentifier` is per process. Behind a load balancer, or when another service calls us, the id doesn't follow the request. That needs an incoming `X-Correlation-ID` header (or the W3C `traceparent`) to be accepted and passed on.
   - EF logs parameter values as `?` unless `EnableSensitiveDataLogging()` is on. Turning that on in the wrong environment would put user data in the logs.
   - a typo in a category name in the `Override` section fails silently: the level just doesn't change
+
+## Day 4 Piece 5: OpenTelemetry tracing
+
+- Added:
+  - `OpenTelemetry.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http` and `.Exporter.OpenTelemetryProtocol` 1.21.0, plus `.Instrumentation.EntityFrameworkCore` `[1.21.0-beta.2]`, pinned exactly because it's still a beta. The vulnerability check found `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg, high). It was already on `main`, pulled in by IdentityModel through JwtBearer and SqlClient, not by OTel. I pinned 10.0.16, the same way as the Pkcs pin.
+  - `Extensions/TelemetryExtensions.cs`: a static `ActivitySource("QuotesApi")` and `AddTelemetry()`, which is `AddOpenTelemetry().ConfigureResource(AddService("quotes-api")).WithTracing(...)` with the AspNetCore, EF Core and HttpClient instrumentation. `AddOtlpExporter` is added only when `OpenTelemetry:OtlpEndpoint` is set (only in `appsettings.Development.json`).
+  - `Program.cs`: `builder.Services.AddTelemetry(builder.Configuration)`, DI only, with no static `Sdk.CreateTracerProviderBuilder()`
+  - a custom span `refresh-token.rotate` in `RefreshTokenService.RotateAsync`. A thin wrapper starts the span and tags `rotate.outcome` from the result. The core sets `user.id` and `token.family_id`, and on reuse it adds a `token.reuse_detected` event and sets the status to Error.
+  - `{TraceId} {SpanId}` in the Serilog output template
+  - `docker-compose.otel.yml`: the standalone Aspire dashboard (`mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5`). It receives OTLP on 18889 (gRPC) and 18890 (HTTP) inside the container, so the compose file maps host 4317 → 18889 and 4318 → 18890, and the app keeps the standard `localhost:4317`. `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` skips the login token, which is for local use only.
+  - `TracingTests` (on SQLite and SQL Server) with `OpenTelemetry.Exporter.InMemory`: a server span with EF spans under it, the rotate span with `user.id` and no token or email in any tag, an incoming `traceparent` continuing the trace, and the OTLP exporter registered only when the endpoint is set
+- Result: 196 tests green, 100% line coverage (578/578). Running locally, the dashboard's Traces page showed `GET /api/quotes/` with a sqlite span under it. `POST /api/auth/refresh` showed `refresh-token.rotate` (`rotate.outcome=Success`, `user.id=1`) with 4 EF spans under it. Each EF log line carries the SpanId of its own EF span.
+- Learned: `Activity` is .NET's span, and `ActivitySource` is the tracer. The OTel SDK only *listens*: if nothing listens to a source, `StartActivity` returns null and costs almost nothing, hence `activity?.` everywhere.
+- Learned: Serilog's `TraceId` equals the OTel trace id because both read `Activity.Current`. Nothing has to be wired between logs and traces, as long as the log line is written inside the span.
+- Learned: ASP.NET Core's and EF's `ActivitySource`s are process-wide, so in the tests every host's TracerProvider also sees spans from tests running in parallel. Each test sends its own `traceparent` and filters by that TraceId. With TestServer, the server span ends *after* the client has the response, so the test waits for it.
+- Learned: `AddOtlpExporter(o => ...)` applies its options when the exporter is built, not through `IConfigureOptions`, so the on/off test checks for the exporter's `IOptionsFactory<OtlpExporterOptions>` registration.
+- Learned: OTLP decouples the app from the viewer. The app only knows "send OTLP to `localhost:4317`", so any OTLP viewer can sit behind that port by changing only the compose file. The dashboard's own OTLP ports (18889/18890) are hidden behind the port mapping.
+- What would break this:
+  - sampling, or exporter backpressure (a full batch queue), drops spans silently
+  - work started with `Task.Run` or fire-and-forget that outlives the request loses its parent, so it becomes a separate root trace or no trace at all
+  - the unpinned beta EF instrumentation package could change span names or tags on upgrade. That is why it's pinned exactly.
+  - PII in tags: an email or token in `SetTag` goes to every trace backend
+  - an unreachable OTLP endpoint fails silently: requests work, but there are no traces and no error in the logs
+  - the Aspire dashboard keeps telemetry in memory only, so a restart loses every trace. It's a dev tool, not a trace store. Running it with anonymous access on a shared machine exposes the telemetry to anyone who can reach it.

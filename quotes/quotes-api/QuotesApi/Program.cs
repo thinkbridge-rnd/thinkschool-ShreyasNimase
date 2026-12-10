@@ -12,6 +12,7 @@ builder.Services.AddSerilog((services, lc) => lc
     .ReadFrom.Services(services)
     .Enrich.FromLogContext());
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddTelemetry(builder.Configuration);   // DI only: no static Sdk provider, tests start many hosts
 builder.Services.AddJwtAuth(builder.Configuration);
 
 var app = builder.Build();

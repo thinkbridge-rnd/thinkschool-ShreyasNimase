@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using QuotesApi.Data;
+using QuotesApi.Extensions;
 using QuotesApi.Models;
 using QuotesApi.Time;
 
@@ -37,6 +39,15 @@ public sealed class RefreshTokenService : IRefreshTokenService
 
     public async Task<RefreshResult> RotateAsync(string rawToken, CancellationToken ct)
     {
+        // Null when nobody listens, hence ?. everywhere. Never tag the raw token or the email.
+        using var activity = TelemetryExtensions.Source.StartActivity("refresh-token.rotate");
+        var result = await RotateCoreAsync(rawToken, activity, ct);
+        activity?.SetTag("rotate.outcome", result.Status.ToString());
+        return result;
+    }
+
+    private async Task<RefreshResult> RotateCoreAsync(string rawToken, Activity? activity, CancellationToken ct)
+    {
         var now = _clock.UtcNow;
         var hash = Hash(rawToken);
 
@@ -45,9 +56,14 @@ public sealed class RefreshTokenService : IRefreshTokenService
         if (token is null)
             return RefreshResult.Invalid;
 
+        activity?.SetTag("user.id", token.UserId.ToString());
+        activity?.SetTag("token.family_id", token.FamilyId.ToString());
+
         // 2. Already rotated? Then two parties hold it (user + thief). Kill the whole family.
         if (token.WasRotated)
         {
+            activity?.AddEvent(new ActivityEvent("token.reuse_detected"));
+            activity?.SetStatus(ActivityStatusCode.Error, "refresh token reuse detected");
             await RevokeFamilyAsync(token.FamilyId, now, ct);
             _logger.LogWarning(
                 "SECURITY: refresh token reuse detected for user {UserId}, family {FamilyId}. Whole family revoked.",
