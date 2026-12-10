@@ -321,3 +321,29 @@ Notes written after each stage.
   - PII in tags: an email or token in `SetTag` goes to every trace backend
   - an unreachable OTLP endpoint fails silently: requests work, but there are no traces and no error in the logs
   - the Aspire dashboard keeps telemetry in memory only, so a restart loses every trace. It's a dev tool, not a trace store. Running it with anonymous access on a shared machine exposes the telemetry to anyone who can reach it.
+
+## Day 4 Piece 6: Azure App Insights
+
+- Added:
+  - `Azure.Monitor.OpenTelemetry.AspNetCore` 1.6.0. The name in the task, `Microsoft.Azure.Monitor.OpenTelemetry.AspNetCore`, doesn't exist on NuGet. The distro uses OTel 1.21.0, the same as the existing packages. Also `Azure.Extensions.AspNetCore.Configuration.Secrets` 1.5.2 (the Key Vault config provider) and `Azure.Identity` 1.21.0 (`DefaultAzureCredential`). `dotnet list package --vulnerable --include-transitive` was clean.
+  - Azure resources (az CLI, `rg-quotes-dev`, centralindia): Log Analytics `log-quotes-sn01`, workspace-based App Insights `appi-quotes-sn01`, an RBAC Key Vault `kv-quotes-sn01` with the *Key Vault Secrets Officer* role for me, and the secret `ApplicationInsights--ConnectionString`, written from a temp file so it never shows in the terminal. Also an email action group `ag-quotes-sn01` and the log search alert `quotes-slow-post` (avg `POST /api/quotes` > 500 ms over 5 min, checked every 5 min, severity 2).
+  - `Program.cs`: `AddAzureKeyVault(uri, new DefaultAzureCredential())`, only when `KeyVault:Uri` is set (user-secrets only), and `writeToProviders: true` on `AddSerilog`
+  - `TelemetryExtensions`: `UseAzureMonitor(o => o.ConnectionString = ...)` on the existing `AddOpenTelemetry()` builder, only when `ApplicationInsights:ConnectionString` is set, plus an HttpClient filter `IsAzureMonitorIngestion` that skips `*.applicationinsights.azure.com`
+  - `TestAuth` blanks `KeyVault:Uri` and `ApplicationInsights:ConnectionString`
+  - tests: `AddTelemetry_AppInsightsConnectionSet_RegistersAzureMonitor` and `..._NotSet_RegistersNoAzureMonitor` (SQLite and SQL Server; a fake `.invalid` endpoint, with live metrics and offline storage off), and `TelemetryExtensionsTests` (6 cases for the filter, including a look-alike host)
+- Result: 206 tests green, 100% line coverage (583/583). Running locally against Key Vault, `requests`, `dependencies`, `traces` and `customMetrics` all arrived in App Insights. The "slowest 10 in the last hour" query showed the run: `POST /api/auth/login` 1126 ms (the first request: JIT, BCrypt, first DB use), then `POST /api/quotes/` 216 ms down to 6 ms.
+- Learned: `UseAzureMonitor` throws at startup without a connection string, so it gets the same "only when configured" guard as the OTLP exporter. Calling it on the existing builder keeps one pipeline, so the custom `rotate` span goes to Aspire and App Insights alike.
+- Learned: the Key Vault secret name uses `--` for `:` (names can't contain `:`), so `ApplicationInsights--ConnectionString` arrives as a normal config key. The code never knows the value came from Key Vault.
+- Learned: `AddSerilog` replaces the logger factory, so the OTel logger provider gets nothing until `writeToProviders: true`.
+- Learned: a test host without `UseEnvironment` runs as Development and reads user-secrets. When I set `KeyVault:Uri` while the tests were running, `QuotesApi.Tests` sent test traffic to App Insights: DELETEs, 401s and `ReuseDetected` that I never sent by hand, each row twice because several hosts in one process export the same process-wide spans. `TestAuth` now blanks both keys.
+- Learned: HttpClient instrumentation traced the exporter's own uploads (`POST /v2.1/track` as dependencies), a self-telemetry loop. A filter on the ingestion host ended it: the last such dependency was before the restart.
+- Learned: a brand-new App Insights resource can lag 5-10 minutes, and the exporter keeps unsent data in offline storage and retries, so "nothing yet" isn't "broken". The distro also samples by rate by default: 7 of 12 requests sent within about half a second showed up.
+- Learned: in KQL, `last` is a reserved word (`latest=max(timestamp)` works), and a `2>$null` around a polling query hid that error, so the loop just looked like "no data".
+- What would break this:
+  - an expired `az login` locally, or a missing vault role or managed identity in Azure: `AddAzureKeyVault` throws and the app doesn't start
+  - a rotated or deleted App Insights resource whose new connection string isn't in Key Vault: requests work but telemetry stops silently
+  - removing `writeToProviders: true`: traces arrive, logs don't
+  - renaming the route: the alert's `startswith 'POST /api/quotes'` matches nothing and never fires
+  - sampling: during a burst a specific request may be missing when you search for it
+  - PII in log properties or span tags lands in `customDimensions`, kept for the retention period
+  - cost grows with traffic and log volume (Debug level in production, or EF SQL logging)

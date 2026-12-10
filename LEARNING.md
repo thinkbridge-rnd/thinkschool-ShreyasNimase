@@ -118,3 +118,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: OTel tracing with ASP.NET Core, EF Core and HttpClient instrumentation, a custom `refresh-token.rotate` span, and OTLP export to a local Aspire dashboard (only when `OpenTelemetry:OtlpEndpoint` is set). Logs now print `TraceId`/`SpanId`. 196 tests green, coverage still 100% line.
 - Learned: `Activity` is .NET's span. The SDK only listens, so `StartActivity` returns null when nobody does (hence `?.`), and Serilog's `TraceId` equals the OTel one because both read `Activity.Current`. OTLP decouples the app from the viewer: any OTLP viewer works by changing only the compose file. Details are in the Quotes log.
+
+## Day 4 Piece 6: Azure App Insights
+
+- Done: the OTel pipeline also exports traces, metrics and logs to App Insights (`UseAzureMonitor`), with the connection string read from Key Vault through `DefaultAzureCredential`. Both are switched on only by config, so tests and CI never call Azure. Also a log search alert (avg `POST /api/quotes` > 500 ms over 5 min, by email) and the KQL for the slowest 10 requests. 206 tests green, coverage still 100% line.
+- Learned: Serilog needs `writeToProviders: true` for logs to reach OTel. A Development test host reads user-secrets, which leaked test traffic to Azure until `TestAuth` blanked the keys. HttpClient tracing caught the exporter's own uploads until I filtered the ingestion host. A new resource can lag several minutes, and the distro samples bursts. Details are in the Quotes log.

@@ -29,6 +29,10 @@ public static class TestAuth
             {
                 builder.UseSetting("ConnectionStrings:Quotes", $"Data Source={dbPath};Pooling=False");
                 builder.UseSetting("Jwt:Key", Key);
+                // This host runs as Development, so it loads user-secrets: switch Azure off explicitly,
+                // or tests would need `az login` and would send test traffic to App Insights.
+                builder.UseSetting("KeyVault:Uri", "");
+                builder.UseSetting("ApplicationInsights:ConnectionString", "");
                 if (configureServices is not null)
                     builder.ConfigureTestServices(configureServices);
             });

@@ -1,3 +1,4 @@
+using Azure.Identity;
 using Microsoft.EntityFrameworkCore;
 using QuotesApi.Auth;
 using QuotesApi.Data;
@@ -6,11 +7,21 @@ using QuotesApi.Extensions;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Secrets (e.g. the App Insights connection string) come from Key Vault, never from appsettings.
+// Only when KeyVault:Uri is set (user-secrets / app settings), so tests and CI never call Azure.
+// Locally DefaultAzureCredential uses `az login`; in Azure it would use the managed identity.
+var keyVaultUri = builder.Configuration["KeyVault:Uri"];
+if (!string.IsNullOrWhiteSpace(keyVaultUri))
+    builder.Configuration.AddAzureKeyVault(new Uri(keyVaultUri), new DefaultAzureCredential());
+
 // No static Log.Logger: it would be shared and frozen across the test hosts WebApplicationFactory starts.
+// writeToProviders: also hand logs to the registered ILoggerProviders, so OpenTelemetry (App Insights) gets them.
 builder.Services.AddSerilog((services, lc) => lc
     .ReadFrom.Configuration(builder.Configuration)
     .ReadFrom.Services(services)
-    .Enrich.FromLogContext());
+    .Enrich.FromLogContext(),
+    writeToProviders: true);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddTelemetry(builder.Configuration);   // DI only: no static Sdk provider, tests start many hosts
 builder.Services.AddJwtAuth(builder.Configuration);
