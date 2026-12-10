@@ -120,16 +120,57 @@ public abstract class TracingTests
         services.Should().NotContain(d => d.ServiceType == typeof(IOptionsFactory<OtlpExporterOptions>));
     }
 
+    [Fact]
+    public async Task AddTelemetry_AppInsightsConnectionSet_RegistersAzureMonitor()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+
+        // Act
+        var services = await RegisteredServicesAsync(factory, otlpEndpoint: null, appInsightsConnection: FakeAppInsightsConnection);
+
+        // Assert
+        services.Should().Contain(d => IsAzureMonitor(d));
+    }
+
+    [Fact]
+    public async Task AddTelemetry_AppInsightsConnectionNotSet_RegistersNoAzureMonitor()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+
+        // Act
+        var services = await RegisteredServicesAsync(factory, otlpEndpoint: null);
+
+        // Assert
+        services.Should().NotContain(d => IsAzureMonitor(d));
+    }
+
     // ---- helpers ----
 
+    // Well-formed but fake: the .invalid endpoint can never resolve, so nothing reaches Azure.
+    private const string FakeAppInsightsConnection =
+        "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.invalid/";
+
+    private static bool IsAzureMonitor(ServiceDescriptor d) =>
+        d.ServiceType.Namespace?.StartsWith("Azure.Monitor") == true
+        || (!d.IsKeyedService && d.ImplementationType?.Namespace?.StartsWith("Azure.Monitor") == true);
+
     // AddOtlpExporter applies its endpoint lazily, so the observable difference is this registration.
-    private static async Task<IServiceCollection> RegisteredServicesAsync(QuotesApiFactory factory, string? otlpEndpoint)
+    private static async Task<IServiceCollection> RegisteredServicesAsync(
+        QuotesApiFactory factory, string? otlpEndpoint, string? appInsightsConnection = null)
     {
         IServiceCollection? captured = null;
         await using var app = factory.WithWebHostBuilder(b =>
         {
             if (otlpEndpoint is not null)
                 b.UseSetting("OpenTelemetry:OtlpEndpoint", otlpEndpoint);
+            if (appInsightsConnection is not null)
+            {
+                b.UseSetting("ApplicationInsights:ConnectionString", appInsightsConnection);
+                b.UseSetting("AzureMonitor:EnableLiveMetrics", "false");     // no background connection attempts
+                b.UseSetting("AzureMonitor:DisableOfflineStorage", "true");  // no retry files on disk
+            }
             b.ConfigureTestServices(s => captured = s);
         });
         _ = app.Services;   // builds the host, which runs the callback above

@@ -331,6 +331,56 @@ The compose file maps host port 4317 to the dashboard's OTLP port 18889, so the 
 
 `GET /api/quotes` shows the server span with an EF span under it. `POST /api/auth/refresh` shows `refresh-token.rotate` with its EF spans (lookup, find user, update + insert) under it.
 
+## App Insights
+
+The same OpenTelemetry pipeline also exports traces, metrics and logs to Azure Application Insights (`Azure.Monitor.OpenTelemetry.AspNetCore`, `UseAzureMonitor()` in `TelemetryExtensions`), but only when `ApplicationInsights:ConnectionString` is set. That value comes from Key Vault and is never written in appsettings or code.
+
+- **Key Vault:** `Program.cs` adds Key Vault as a config source when `KeyVault:Uri` is set, using `DefaultAzureCredential`. Locally that is your `az login`; in Azure it would be the managed identity. The secret `ApplicationInsights--ConnectionString` becomes the config key `ApplicationInsights:ConnectionString`, because `--` stands for `:`.
+- **Logs:** `AddSerilog(..., writeToProviders: true)` also passes Serilog events to the OTel logger, so they land in `traces` with their properties in `customDimensions`.
+- **Exporter loop:** HttpClient tracing skips `*.applicationinsights.azure.com` (`IsAzureMonitorIngestion`). Otherwise the exporter's own uploads (`POST /v2.1/track`) would be traced and exported, over and over.
+- **Tests and CI never reach Azure:** neither key is in appsettings, and `TestAuth` blanks both, because that host runs as Development and would otherwise read user-secrets.
+
+Local setup (one time, after `az login`). You need the *Key Vault Secrets Officer* (or *Secrets User*) role on the vault:
+
+```
+dotnet user-secrets set "KeyVault:Uri" "https://kv-quotes-sn01.vault.azure.net/" --project QuotesApi
+dotnet run --project QuotesApi      # data shows in App Insights > Logs after 2-5 min (a new resource can take longer)
+```
+
+Resources (resource group `rg-quotes-dev`, centralindia): `log-quotes-sn01` (Log Analytics), `appi-quotes-sn01` (App Insights, workspace-based), `kv-quotes-sn01` (Key Vault, RBAC), action group `ag-quotes-sn01` (email) and alert `quotes-slow-post`.
+
+KQL:
+
+```kusto
+// the 10 slowest requests in the last hour
+requests
+| where timestamp > ago(1h)
+| top 10 by duration desc
+| project timestamp, name, resultCode, duration, operation_Id
+
+// one request end to end: the server span, EF/HTTP dependencies and its log lines
+union requests, dependencies, traces
+| where operation_Id == "<trace id from the Serilog line>"
+| order by timestamp asc
+
+// logs by a structured property
+traces
+| where timestamp > ago(15m)
+| where message has "Created quote"
+| project timestamp, message, QuoteId = tostring(customDimensions.QuoteId)
+```
+
+Alert `quotes-slow-post`: a log search alert, evaluated every 5 min over a 5 min window, severity 2, which emails the action group. It fires when this query returns a row:
+
+```kusto
+requests
+| where name startswith 'POST /api/quotes'
+| summarize AvgMs = avg(duration), Count = count()
+| where AvgMs > 500
+```
+
+Only things that need someone to act get an alert; everything else is a query or a dashboard. The distro samples by rate by default, so during a burst some individual requests are missing, while `count()` and `avg()` stay correct because each kept item carries its sample count.
+
 ## Tests
 
 Four test projects, from fast unit tests to slower integration tests (the testing pyramid):
@@ -408,7 +458,7 @@ QuotesApi/
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header
-├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured
+├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
 ├── Models/Quote.cs                    # database entity
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
