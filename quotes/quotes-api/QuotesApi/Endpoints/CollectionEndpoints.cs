@@ -20,7 +20,7 @@ public static class CollectionEndpoints
             ClaimsPrincipal user, CancellationToken ct) =>
         {
             // The owner comes from the signed token, never from the request body (that could be faked).
-            var collection = new Collection(request.Name, user.GetUserId());
+            var collection = new Collection(request.Name, user.UserId);
             await repo.AddAsync(collection, ct);
             return Results.Created($"/api/collections/{collection.Id}", collection);
         }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write

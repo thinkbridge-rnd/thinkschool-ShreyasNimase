@@ -347,3 +347,31 @@ Notes written after each stage.
   - sampling: during a burst a specific request may be missing when you search for it
   - PII in log properties or span tags lands in `customDimensions`, kept for the retention period
   - cost grows with traffic and log volume (Debug level in production, or EF SQL logging)
+
+## Day 4 Piece 7: Configuration and IOptions
+
+- Added:
+  - `JwtOptions` is now a `sealed record` with `TimeSpan AccessTokenLifetime` / `RefreshTokenLifetime` (`"00:15:00"` / `"7.00:00:00"` in `appsettings.json`) instead of `int AccessTokenMinutes` / `RefreshTokenDays`
+  - `JwtOptionsValidator`: both lifetimes positive, and a new rule that access must be shorter than refresh
+  - `TokenService` (singleton) takes `IOptionsMonitor<JwtOptions>`: the lifetime is read on every call; issuer, audience and key once in the constructor
+  - `RefreshTokenService` (scoped) takes `IOptionsSnapshot<JwtOptions>`
+  - the bearer handler in `AddJwtAuth` keeps `IOptions<JwtOptions>`
+  - C# 14 extension members: `ClaimsPrincipalExtensions` is an `extension(ClaimsPrincipal user)` block with a `UserId` property, replacing `GetUserId()` (6 callers updated)
+  - `TestDoubles/FakeOptions.cs` (`FakeOptionsMonitor<T>` with a settable `CurrentValue`, `FakeOptionsSnapshot<T>`)
+  - `OptionsLifetimeTests` (5), against the real `AddJwtAuth` registration: IOptions frozen vs monitor live, old scope's snapshot vs new scope's, `OnChange` fires, `TokenService` mints 900 s then 300 s without a restart, and an invalid reload makes `CurrentValue` throw
+  - `ConfigurationPrecedenceTests` (5 cases): base → Development → env var, each later one wins, and `Jwt_X` (one underscore) is ignored
+  - `Validate_AccessNotShorterThanRefresh_Fails` (`"7.00:00:00"` and `"15"`)
+  - README: the new keys, where config comes from, and what reloads live
+- Result: 218 tests green (up from 206), 100% line coverage (588/588), 99% branch.
+- Learned: precedence is just order. `CreateBuilder` adds `appsettings.json`, then `appsettings.{Environment}.json`, then user-secrets (Development only), then env vars, and the last provider to set a key wins. An env var needs `__` for `:` because Linux names can't contain `:`. A single `_` is just part of the name, so it silently does nothing. In Key Vault the separator is `--`.
+- Learned: pick the interface by the consumer's lifetime. `IOptions` is computed once and never changes. `IOptionsSnapshot` is scoped: one value per request, recomputed for the next one, so a singleton can't take it (captive dependency). `IOptionsMonitor` is a singleton that always has the latest value and can notify with `OnChange`. Reading `CurrentValue` into a field in the constructor turns it back into `IOptions`.
+- Learned: not every setting should be live. The JwtBearer handler reads issuer, audience and key once at startup. If `TokenService` picked up a new issuer live, it would mint tokens its own validator rejects with 401. Only the lifetime is safe to change at runtime, because validation checks each token's own `exp`.
+- Learned: `ValidateOnStart` only guards startup. The validator runs again every time a monitor or snapshot rebuilds the value, so a bad edit to `appsettings.json` while running doesn't stop the app: the next read throws `OptionsValidationException`.
+- Learned: `TimeSpan` puts the unit in the type, but `"15"` parses as 15 **days**. The access < refresh rule catches that typo at startup.
+- Learned: C# 14 extension blocks can declare properties, not just methods, so `user.UserId` reads like a real property. `net10.0` defaults to C# 14, so there was no csproj change.
+- What would break this:
+  - a bad lifetime saved to `appsettings.json` while running: logins return 500 until the file is fixed
+  - changing issuer, audience or key in config needs a restart; the monitor ignores them on purpose
+  - config mounted into containers or Kubernetes via symlink swaps doesn't always fire file-change events, so the reload never happens
+  - a key renamed in code but not in config (or the reverse) binds nothing, and the defaults hide it, since they're the same 15 min / 7 days
+  - `Jwt__X` set as an env var overrides `appsettings.json` everywhere, which is easy to forget when debugging "why isn't my change applied?"

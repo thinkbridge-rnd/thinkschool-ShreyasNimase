@@ -1,7 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Quotes.Tests.Unit.TestDoubles;
 using QuotesApi.Auth;
@@ -33,7 +32,7 @@ public class RefreshTokenServiceTests
         await using var db = NewInMemoryDb();
         var clock = new FakeClock(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
         var tokens = Substitute.For<ITokenService>();
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         // Act
@@ -53,7 +52,7 @@ public class RefreshTokenServiceTests
         var clock = new FakeClock(now);
         var tokens = Substitute.For<ITokenService>();
         tokens.CreateTokens(Arg.Any<User>()).Returns(new TokenPair("access", "refresh-2", 900));
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -85,7 +84,7 @@ public class RefreshTokenServiceTests
         var clock = new FakeClock(now);
         var tokens = Substitute.For<ITokenService>();
         tokens.CreateTokens(Arg.Any<User>()).Returns(new TokenPair("access", "refresh-2", 900));
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -119,7 +118,7 @@ public class RefreshTokenServiceTests
         var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
         var clock = new FakeClock(now);
         var tokens = Substitute.For<ITokenService>();
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -146,7 +145,7 @@ public class RefreshTokenServiceTests
         var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
         var clock = new FakeClock(now);
         var tokens = Substitute.For<ITokenService>();
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         var user = User.Create("ana@example.com", "bcrypt-hash");
@@ -172,7 +171,7 @@ public class RefreshTokenServiceTests
         var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
         var clock = new FakeClock(now);
         var tokens = Substitute.For<ITokenService>();
-        var options = Options.Create(new JwtOptions { RefreshTokenDays = 7 });
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
         var user = User.Create("ana@example.com", "bcrypt-hash");

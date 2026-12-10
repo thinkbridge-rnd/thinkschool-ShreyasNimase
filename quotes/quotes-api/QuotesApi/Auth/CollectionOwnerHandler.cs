@@ -36,7 +36,7 @@ public sealed class CollectionOwnerHandler : AuthorizationHandler<CollectionOwne
             return;
         }
 
-        var userId = context.User.GetUserId();
+        var userId = context.User.UserId;
         if (userId is not null && collection.OwnerId == userId)
             context.Succeed(requirement);
     }

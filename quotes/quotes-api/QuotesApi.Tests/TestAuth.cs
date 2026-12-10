@@ -55,7 +55,7 @@ public static class TestAuth
     // make a token that is "not yet valid".
     public static string MintToken(IServiceProvider services, User user, IClock? clock = null)
     {
-        var options = services.GetRequiredService<IOptions<JwtOptions>>();
+        var options = services.GetRequiredService<IOptionsMonitor<JwtOptions>>();
         return new TokenService(options, clock ?? new SystemClock()).CreateTokens(user).AccessToken;
     }
 
