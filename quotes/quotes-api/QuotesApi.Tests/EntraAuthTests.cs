@@ -41,19 +41,21 @@ public class EntraAuthTests
     // An access token shaped like an Entra v2 one: iss, aud, oid, scp.
     // Entra's scp is ONE space-separated string, e.g. "quotes.read quotes.write".
     private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials,
-        string scp = Policies.ScopeWrite) =>
-        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        string scp = Policies.ScopeWrite, bool includeOid = true)
+    {
+        var claims = new List<Claim> { new("scp", scp) };
+        if (includeOid)
+            claims.Add(new Claim("oid", Guid.NewGuid().ToString()));
+
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
             Audience = audience,
             Expires = DateTime.UtcNow.AddMinutes(10),
-            Subject = new ClaimsIdentity(
-            [
-                new Claim("oid", Guid.NewGuid().ToString()),
-                new Claim("scp", scp),
-            ]),
+            Subject = new ClaimsIdentity(claims),
             SigningCredentials = credentials,
         });
+    }
 
     private static async Task<HttpResponseMessage> PostWithToken(WebApplicationFactory<Program> factory, string token)
     {
@@ -119,6 +121,22 @@ public class EntraAuthTests
         var response = await PostWithToken(factory, token);
 
         // Genuine Entra token (authentication passes), but scp lacks quotes.write.
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task EntraToken_WithoutOid_Returns403()
+    {
+        // Arrange: genuine Entra signature and quotes.write, but no oid, so the caller has no user id.
+        await using var factory = CreateFactory();
+        var entra = Entra(factory);
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256), includeOid: false);
+
+        // Act
+        var response = await PostWithToken(factory, token);
+
+        // Assert: refused at the policy (403), not blamed on the request body (400 "OwnerId is required").
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 

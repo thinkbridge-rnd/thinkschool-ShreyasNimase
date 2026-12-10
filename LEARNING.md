@@ -98,3 +98,8 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: `.github/workflows/ci.yml` runs restore, build and test on every push and on PRs to `main`, uploads TRX and coverage artifacts, and fails on any red test or line coverage below 70% (it's 97.9%). `main` requires the `build-and-test` check. It replaces `quotes-api.yml`.
 - Learned: CI reports, and branch protection enforces. Coverlet only records coverage; the 70% gate is a step I wrote myself. Details are in the Quotes log.
+
+## Day 4 Piece 2: Coverage to 80%+ (auth)
+
+- Done: covered every remaining branch with a test that guards a real rule (no deletions needed), and raised the CI gate from 70% to 80%. Merged coverage is 100% line (550/550), 99% branch. 184 tests, all green.
+- Learned: the most useful uncovered branch was a bug. A validly signed Entra token with no `oid` got 400 "OwnerId is required" instead of 403, so the identity check now lives in the write policies. Details are in the Quotes log.

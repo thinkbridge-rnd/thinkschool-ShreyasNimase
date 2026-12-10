@@ -254,3 +254,21 @@ Notes written after each stage.
   - MCR outage or `2022-latest` changing: the SQL Server tests fail and block every merge
   - a flaky test blocks merges just like a real failure
   - adding folders to `ExcludeByFile` can hide untested code and still pass the gate, and 70% line coverage says nothing about assertion quality
+
+## Day 4 Piece 2: Drive auth coverage to 80%+
+
+- Added:
+  - `EntraToken_WithoutOid_Returns403` (written first; it failed with 400) and an `includeOid` switch on `MintEntraStyleToken`
+  - `HasUserId` in `AuthExtensions`, required by `can-write-quotes` and `can-edit-own-collection` next to the write scope. The domain and handler checks stay as defence in depth.
+  - unit tests: `GetUserId` (sub, oid, both: sub wins, neither: null), the `AddInfrastructure` guards (SqlServer without a connection string, the typo `SqlSever`, lower-case `sqlserver` resolves `SqlServerQuoteDbContext`), and both design-time factories (provider + which migration set they see)
+  - domain tests: blank Collection owner, and `MarkReplaced` with a blank replacement hash (also checks the token is left unrevoked)
+  - CI gate 70% → 80%
+- Result: 184 tests green. 100% line (550/550), 99% branch (99/100), up from 97.9% / 95%.
+- Learned: the most surprising uncovered branch was the "neither `sub` nor `oid`" path in `GetUserId`. A validly signed Entra token with `quotes.write` but no `oid` passed authentication and the scope policy, then `Quote.Create` returned 400 "OwnerId is required". That blamed the request body for an identity problem. The rule "a writer must be an identifiable user" was checked in the domain and in both owner handlers, but not in the policy that guards the door. Now it is, and the answer is 403 before the endpoint runs.
+- Learned: covering a branch is only worth it if the test would fail on a real regression. The `GetUserId` "both" case catches a swapped `??` order. The `MarkReplaced` test checks nothing was half-applied, not just that it threw. The design-time factory tests pin the Day 3 trap where the SQL Server factory hijacked `--context QuoteDbContext`.
+- Learned: the merged report says 99% branch, but the last branch does run. Line 27 is hit 58 times and line 28 57 times, so the typo test takes the `else`. Each project's cobertura file only records "50% (1/2)", not which half ran, so ReportGenerator can't combine the halves. I didn't add a test just to move the number.
+- What would break this:
+  - an IdP that puts the user id in a claim other than `sub`/`oid` (for example `nameid`): every write gets 403
+  - a new write policy that forgets `HasUserId` brings the 400 back for that endpoint
+  - Docker hanging mid-run (it happened here): all 19 SQL Server tests fail in 1 ms with `DockerUnavailableException`, and coverage drops with them
+  - 100% line coverage says nothing about assertion quality; a test with no assertion still counts
