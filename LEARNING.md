@@ -103,3 +103,13 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: covered every remaining branch with a test that guards a real rule (no deletions needed), and raised the CI gate from 70% to 80%. Merged coverage is 100% line (550/550), 99% branch. 184 tests, all green.
 - Learned: the most useful uncovered branch was a bug. A validly signed Entra token with no `oid` got 400 "OwnerId is required" instead of 403, so the identity check now lives in the write policies. Details are in the Quotes log.
+
+## Day 4 Piece 3: Logs, metrics, traces
+
+- Done: the quiz (reading only, no code). A slow request at 11:42 where I need the slowest DB query in its chain calls for the distributed trace of that request.
+- Learned: logs tell me what happened in one request, metrics answer "how many / how fast / p99", and traces show where the time went across spans. A correlation id ties all three together.
+
+## Day 4 Piece 4: Serilog + correlation IDs
+
+- Done: Serilog replaces the default logger. Levels per category live in config (`Microsoft.AspNetCore` at Warning, EF SQL shown only in Development), and middleware pushes a `CorrelationId` onto every log line of a request and returns it as `X-Correlation-ID`. 186 tests green, coverage still 100% line.
+- Learned: name it `CorrelationId`, not `TraceId`, because Serilog already has a built-in W3C `TraceId`. Use `await next()` inside the `using`, and don't use a static logger, because tests start several hosts. Details are in the Quotes log.

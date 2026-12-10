@@ -282,6 +282,29 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/log
 curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "@good.json"
 ```
 
+## Logging
+
+Serilog replaces the default logger (`builder.Services.AddSerilog(...)` in `Program.cs`, with no static `Log.Logger`, so the many test hosts don't clash).
+
+- **Structured:** templates such as `"Created quote {QuoteId} by {Author}"`, never `$"..."`, so `QuoteId` is a field you can query.
+- **Correlated:** `UseCorrelationId()` (`Extensions/LoggingExtensions.cs`) runs first in the pipeline. It pushes `CorrelationId` (the request's `TraceIdentifier`) into the log context and returns it as the `X-Correlation-ID` response header. Every line of a request carries it, including the `UseSerilogRequestLogging` summary line and errors from the exception handler.
+- **Levels in config** (`"Serilog"` section):
+
+| Category | appsettings.json | Development |
+| -------- | ---------------- | ----------- |
+| Default (our code) | Information | Information |
+| `Microsoft.AspNetCore` | Warning | Warning |
+| `Microsoft.EntityFrameworkCore` | Warning | Warning |
+| `Microsoft.EntityFrameworkCore.Database.Command` | (Warning, inherited) | Information: one "Executed DbCommand" line with the SQL per query |
+
+One request in Development:
+
+```
+12:10:56 [INF] 0HNQMH258C9FH:00000001 Microsoft.EntityFrameworkCore.Database.Command Executed DbCommand (0ms) [...] INSERT INTO "Quotes" ...
+12:10:56 [INF] 0HNQMH258C9FH:00000001 QuotesApi.Repositories.QuoteRepository Created quote 11 by Grace Hopper {...}
+12:10:56 [INF] 0HNQMH258C9FH:00000001 Serilog.AspNetCore.RequestLoggingMiddleware HTTP POST /api/quotes responded 201 in 121.3466 ms {...}
+```
+
 ## Tests
 
 Four test projects, from fast unit tests to slower integration tests (the testing pyramid):
@@ -294,7 +317,7 @@ Four test projects, from fast unit tests to slower integration tests (the testin
 | `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation. The same 19 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
-dotnet test QuotesApi.slnx                                                 # everything (168 tests): needs Docker running
+dotnet test QuotesApi.slnx                                                 # everything (186 tests): needs Docker running
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
@@ -339,7 +362,7 @@ dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir M
 1. restore, `build --no-restore`, then `test --no-build` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`, EF `Migrations/` excluded)
 2. ReportGenerator merges the four `coverage.cobertura.xml` files into `coverage-report/`
 3. the `test-results` (TRX) and `coverage` (HTML) artifacts are uploaded, even when tests fail
-4. the job fails if line coverage is below 70% (currently 97.9%)
+4. the job fails if line coverage is below 80% (currently 100%)
 
 `main` requires the `build-and-test` check, so a PR with red CI can't merge. To run the same thing locally (Docker running):
 
@@ -358,6 +381,7 @@ QuotesApi/
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
+├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header
 ├── Models/Quote.cs                    # database entity
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced

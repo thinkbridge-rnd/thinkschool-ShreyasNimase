@@ -28,6 +28,21 @@ public abstract class QuotesEndpointsTests
     }
 
     [Fact]
+    public async Task Get_AnyEndpoint_ReturnsCorrelationIdHeader()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var client = factory.CreateClient();
+
+        // Act
+        var response = await client.GetAsync("/api/quotes");
+
+        // Assert
+        response.Headers.TryGetValues("X-Correlation-ID", out var values).Should().BeTrue();
+        values!.Single().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
     public async Task GetQuotes_InvalidPageAndSize_Returns400ValidationProblem()
     {
         await using var factory = CreateFactory();

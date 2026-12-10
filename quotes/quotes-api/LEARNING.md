@@ -272,3 +272,28 @@ Notes written after each stage.
   - a new write policy that forgets `HasUserId` brings the 400 back for that endpoint
   - Docker hanging mid-run (it happened here): all 19 SQL Server tests fail in 1 ms with `DockerUnavailableException`, and coverage drops with them
   - 100% line coverage says nothing about assertion quality; a test with no assertion still counts
+
+## Day 4 Piece 3: Logs, metrics, traces
+
+- Quiz answer: a customer's request was slow at 11:42 and I need the slowest DB query in its chain, so the right tool is the distributed trace for that request. The p99 chart only shows that something was slow overall. Log lines at that timestamp mix many requests and have no timings per span. CPU charts say nothing about one request.
+- Learned: logs answer "what happened in this request", metrics answer "how many / how fast / p99" cheaply because they're pre-aggregated, and traces answer "where did the time go or the error start". A correlation id on every log line and metric attribute links them.
+
+## Day 4 Piece 4: Serilog + correlation IDs
+
+- Added:
+  - `Serilog.AspNetCore` 10.0.0 and `Serilog.Sinks.Console`. 11.0.1 was the latest, but it raised `System.Text.Json` to 11.0.0, which has a high-severity advisory, so I pinned 10.0.0.
+  - a `"Serilog"` section instead of `"Logging"`: Default Information, overrides `Microsoft.AspNetCore` and `Microsoft.EntityFrameworkCore` at Warning, a console template that prints `{CorrelationId}` and `{Properties:j}`, and `Enrich: FromLogContext`. `appsettings.Development.json` only overrides `Microsoft.EntityFrameworkCore.Database.Command` to Information. I tried Debug first, but it adds about 5 extra lines per query (Creating, Created, Initialized, Executing, Closing). The SQL itself is in "Executed DbCommand", which EF logs at Information, so Information gives one line per query.
+  - `builder.Services.AddSerilog((services, lc) => lc.ReadFrom.Configuration(...).ReadFrom.Services(services).Enrich.FromLogContext())`
+  - `Extensions/LoggingExtensions.cs`: `UseCorrelationId()` pushes `CorrelationId = HttpContext.TraceIdentifier` into `LogContext` and sets the `X-Correlation-ID` response header
+  - pipeline order: `UseCorrelationId`, then `UseSerilogRequestLogging`, then `UseExceptionHandler`, then the rest. The request summary line and error logs carry the id too.
+  - `Get_AnyEndpoint_ReturnsCorrelationIdHeader` in `QuotesEndpointsTests`, so it runs on SQLite and SQL Server
+- Result: 186 tests green, 100% line coverage (560/560). In Development one `POST /api/quotes` gave the EF SQL lines, `Created quote 10 by Grace Hopper` and `HTTP POST /api/quotes responded 201`, all with the same `CorrelationId` as the `X-Correlation-ID` header. In Production there were no SQL lines, and neither environment showed `Microsoft.AspNetCore` Info lines.
+- Learned: levels belong in config, so I can turn EF SQL on in dev, or one noisy category down in prod, without a rebuild. The parent override (`Microsoft.EntityFrameworkCore` at Warning) hides SQL everywhere, and the more specific `Database.Command` key in dev brings it back: the longest matching category wins.
+- Learned: Serilog already has a built-in `TraceId` (the W3C Activity trace id, also in the ProblemDetails `traceId`). A property with the same name would be confusing or shadowed, so mine is `CorrelationId`. `TraceIdentifier` is Kestrel's `connection:request` id, not the W3C trace id.
+- Learned: `using (LogContext.PushProperty(...)) return next();` pops the property as soon as `next()` returns its Task, which is before the async work finishes, so later lines would lose the id. `await next()` inside the `using` keeps it for the whole request.
+- Learned: no static `Log.Logger` / `CreateBootstrapLogger`. A bootstrap logger can only be frozen once, and the integration tests start many `WebApplicationFactory` hosts in one process. `AddSerilog` gives each host its own logger.
+- Learned: structured templates (`"Created quote {QuoteId}"`) make `QuoteId` a field I can query. `{Properties:j}` only prints properties that aren't already in the message, which is why `QuoteId` isn't repeated.
+- What would break this:
+  - `TraceIdentifier` is per process. Behind a load balancer, or when another service calls us, the id doesn't follow the request. That needs an incoming `X-Correlation-ID` header (or the W3C `traceparent`) to be accepted and passed on.
+  - EF logs parameter values as `?` unless `EnableSensitiveDataLogging()` is on. Turning that on in the wrong environment would put user data in the logs.
+  - a typo in a category name in the `Override` section fails silently: the level just doesn't change
