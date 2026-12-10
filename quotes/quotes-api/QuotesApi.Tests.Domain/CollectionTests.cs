@@ -28,6 +28,22 @@ public class CollectionTests
         act.Should().Throw<DomainException>().WithMessage("*80*");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_BlankOwner_ThrowsDomainException(string? ownerId)
+    {
+        // Arrange
+        const string name = "My favourites";
+
+        // Act
+        Action act = () => new Collection(name, ownerId);
+
+        // Assert
+        act.Should().Throw<DomainException>().WithMessage("OwnerId is required.");
+    }
+
     [Fact]
     public void Adding_51st_item_throws()
     {

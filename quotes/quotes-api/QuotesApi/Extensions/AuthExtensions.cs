@@ -121,7 +121,7 @@ public static class AuthExtensions
             // whole value, so it would miss the Entra case. Split first, then look for the word.
             options.AddPolicy(Policies.CanWriteQuotes, p => p
                 .RequireAuthenticatedUser()
-                .RequireAssertion(ctx => HasWriteScope(ctx.User)));
+                .RequireAssertion(ctx => HasWriteScope(ctx.User) && HasUserId(ctx.User)));
 
             // Custom: "you may delete only your own quote". A claim can't say that (it depends on
             // which quote), so a requirement + handler checks it against the database.
@@ -133,7 +133,7 @@ public static class AuthExtensions
             // collection in the route. All requirements in a policy must pass.
             options.AddPolicy(Policies.CanEditOwnCollection, p => p
                 .RequireAuthenticatedUser()
-                .RequireAssertion(ctx => HasWriteScope(ctx.User))
+                .RequireAssertion(ctx => HasWriteScope(ctx.User) && HasUserId(ctx.User))
                 .AddRequirements(new CollectionOwnerRequirement()));
         });
 
@@ -153,4 +153,7 @@ public static class AuthExtensions
         .Where(c => c.Type is "scope" or "scp")
         .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         .Contains(Policies.ScopeWrite);
+
+    // The identity rule belongs in the policy, not only in the domain and handlers.
+    private static bool HasUserId(ClaimsPrincipal user) => user.GetUserId() is not null;
 }

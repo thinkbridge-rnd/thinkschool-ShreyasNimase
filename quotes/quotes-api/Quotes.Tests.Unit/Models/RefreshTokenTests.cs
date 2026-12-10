@@ -79,6 +79,24 @@ public class RefreshTokenTests
         act.Should().Throw<DomainException>().WithMessage("A revoked refresh token cannot be rotated.");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void MarkReplaced_BlankReplacementHash_ThrowsDomainException(string? replacementHash)
+    {
+        // Arrange
+        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), Now, Now.AddDays(7));
+
+        // Act
+        var act = () => token.MarkReplaced(Now.AddMinutes(1), replacementHash!);
+
+        // Assert: nothing half-applied, so the token can still be used or revoked normally.
+        act.Should().Throw<DomainException>().WithMessage("Replacement token hash is required.");
+        token.RevokedAt.Should().BeNull();
+        token.ReplacedByTokenHash.Should().BeNull();
+    }
+
     [Fact]
     public void MarkReplaced_ActiveToken_SetsRevokedAtAndReplacement()
     {

@@ -51,8 +51,8 @@ jobs:
           name: coverage
           path: quotes/quotes-api/coverage-report
 
-      - name: Enforce coverage >= 70%
+      - name: Enforce coverage >= 80%
         run: |
           LINE=$(jq '.summary.linecoverage' coverage-report/Summary.json)
           echo "Line coverage: ${LINE}%"
-          awk -v c="$LINE" 'BEGIN { exit !(c >= 70) }' || { echo "::error::Line coverage ${LINE}% is below 70%"; exit 1; }
+          awk -v c="$LINE" 'BEGIN { exit !(c >= 80) }' || { echo "::error::Line coverage ${LINE}% is below 80%"; exit 1; }
