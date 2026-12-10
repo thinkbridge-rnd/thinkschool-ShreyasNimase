@@ -236,3 +236,21 @@ Notes written after each stage.
   - A test that forgets to dispose its factory leaves its `quotes_<guid>` database behind until the container is removed.
   - ARM machines (Apple Silicon) can't run the `mssql/server` image natively.
   - `2022-latest` moves. A new cumulative update could change behaviour between runs; pinning a CU tag would make runs repeatable.
+
+## Day 4 Piece 1: CI with GitHub Actions
+
+- Added:
+  - `QuotesApi.slnx` with all 5 projects, so `dotnet restore`, `build --no-restore` and `test --no-build` each run once
+  - `coverlet.runsettings`: cobertura, only `[QuotesApi]*`, excludes the EF-generated `Migrations/**` and generated-code attributes
+  - `.github/workflows/ci.yml`, one job `build-and-test` on push (all branches) and PRs to `main`, no path filters. Test uses the TRX logger and `XPlat Code Coverage`. ReportGenerator merges the 4 cobertura files. The TRX files and the HTML report are uploaded with `if: ${{ !cancelled() }}`. The last step reads `.summary.linecoverage` with `jq` and fails below 70%.
+  - deleted `quotes-api.yml` (it ran the same tests with path filters)
+  - `coverage-report/` in `.gitignore`
+- Result: 168 tests (69 unit, 24 domain, 37 auth, 38 integration on SQLite + SQL Server), all green. Merged line coverage 97.9% (538/549), branch 95%. The only uncovered classes are the two `dotnet ef` design-time factories.
+- Learned: a step fails when its command exits non-zero, so a red `dotnet test` fails the job with no extra work. Coverlet only collects; it never enforces a threshold, so the gate is my own step. Artifacts upload with `!cancelled()` because a failed run is exactly when I need the TRX. Without `--results-directory` each test project writes to its own `TestResults/`, so the four `test-results.trx` files don't overwrite each other.
+- Learned: a required status check with a `paths:` filter never reports on a PR that doesn't touch those paths, so the PR waits forever. The required check name is the job name (`build-and-test`), and it only shows up in the branch-protection search after one run.
+- What would break this:
+  - renaming the job: branch protection still waits for `build-and-test`
+  - `jq` missing on the runner (it's preinstalled on `ubuntu-latest`, not on Windows)
+  - MCR outage or `2022-latest` changing: the SQL Server tests fail and block every merge
+  - a flaky test blocks merges just like a real failure
+  - adding folders to `ExcludeByFile` can hide untested code and still pass the gate, and 70% line coverage says nothing about assertion quality

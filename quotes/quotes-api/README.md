@@ -262,9 +262,9 @@ Covered by `AuthorizationTests` (read-only scope, no scope, own quote, someone
 else's quote, missing quote), `EntraAuthTests` (`scp` without write gives `403`;
 `"quotes.read quotes.write"` gives `201`), `CollectionAuthorizationTests` (401/403/2xx
 for collections, owner taken from the token, missing collection gives `404`) and
-`EndpointPolicyGuardTests`. CI (`.github/workflows/quotes-api.yml`) runs all four test
-projects on every push and pull request that touches `quotes/`, with no secrets
-(see [Tests](#tests)).
+`EndpointPolicyGuardTests`. CI (`.github/workflows/ci.yml`) runs all four test
+projects on every push and on pull requests to `main`, with no secrets
+(see [CI](#ci)).
 
 **Known limits (what would break this):**
 
@@ -284,7 +284,7 @@ curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $
 
 ## Tests
 
-Four test projects, run in this order by CI (fastest first, the testing pyramid):
+Four test projects, from fast unit tests to slower integration tests (the testing pyramid):
 
 | Project                  | Kind        | What it tests                                                       | Tools                                  |
 | ------------------------ | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
@@ -294,6 +294,7 @@ Four test projects, run in this order by CI (fastest first, the testing pyramid)
 | `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation. The same 19 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
+dotnet test QuotesApi.slnx                                                 # everything (168 tests): needs Docker running
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
@@ -330,6 +331,24 @@ dotnet ef migrations add <Name> --context QuoteDbContext
 dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir Migrations/SqlServer
 ```
 - Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)` (pass scopes to get a read-only token, for example), and `LoginAsync`.
+
+## CI
+
+`.github/workflows/ci.yml` runs one job, `build-and-test`, on every push and on pull requests to `main`:
+
+1. restore, `build --no-restore`, then `test --no-build` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`, EF `Migrations/` excluded)
+2. ReportGenerator merges the four `coverage.cobertura.xml` files into `coverage-report/`
+3. the `test-results` (TRX) and `coverage` (HTML) artifacts are uploaded, even when tests fail
+4. the job fails if line coverage is below 70% (currently 97.9%)
+
+`main` requires the `build-and-test` check, so a PR with red CI can't merge. To run the same thing locally (Docker running):
+
+```
+dotnet test QuotesApi.slnx --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
+reportgenerator -reports:"**/TestResults/**/coverage.cobertura.xml" -targetdir:coverage-report -reporttypes:"JsonSummary;HtmlInline"
+```
+
+`reportgenerator` is a global tool: `dotnet tool install --global dotnet-reportgenerator-globaltool`. Open `coverage-report/index.html`.
 
 ## Project structure
 

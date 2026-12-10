@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: quotes/quotes-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore QuotesApi.slnx
+
+      - name: Build
+        run: dotnet build QuotesApi.slnx --no-restore
+
+      - name: Test
+        run: dotnet test QuotesApi.slnx --no-build --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
+
+      - name: Merge coverage
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet tool install --global dotnet-reportgenerator-globaltool
+          reportgenerator -reports:"**/TestResults/**/coverage.cobertura.xml" -targetdir:coverage-report -reporttypes:"JsonSummary;HtmlInline"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: quotes/quotes-api/**/TestResults/*.trx
+
+      - name: Upload coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: quotes/quotes-api/coverage-report
+
+      - name: Enforce coverage >= 70%
+        run: |
+          LINE=$(jq '.summary.linecoverage' coverage-report/Summary.json)
+          echo "Line coverage: ${LINE}%"
+          awk -v c="$LINE" 'BEGIN { exit !(c >= 70) }' || { echo "::error::Line coverage ${LINE}% is below 70%"; exit 1; }
