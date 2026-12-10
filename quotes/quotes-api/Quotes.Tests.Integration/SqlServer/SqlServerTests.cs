@@ -35,3 +35,9 @@ public sealed class SqlServerIsolationTests(SqlServerContainerFixture db) : Isol
 {
     protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
 }
+
+[Collection(SqlServerCollection.Name), Trait("Db", "SqlServer")]
+public sealed class SqlServerTracingTests(SqlServerContainerFixture db) : TracingTests
+{
+    protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
+}

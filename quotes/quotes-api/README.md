@@ -297,13 +297,39 @@ Serilog replaces the default logger (`builder.Services.AddSerilog(...)` in `Prog
 | `Microsoft.EntityFrameworkCore` | Warning | Warning |
 | `Microsoft.EntityFrameworkCore.Database.Command` | (Warning, inherited) | Information: one "Executed DbCommand" line with the SQL per query |
 
-One request in Development:
+One request in Development (`CorrelationId`, then the W3C `TraceId` and `SpanId`; see [Tracing](#tracing)):
 
 ```
-12:10:56 [INF] 0HNQMH258C9FH:00000001 Microsoft.EntityFrameworkCore.Database.Command Executed DbCommand (0ms) [...] INSERT INTO "Quotes" ...
-12:10:56 [INF] 0HNQMH258C9FH:00000001 QuotesApi.Repositories.QuoteRepository Created quote 11 by Grace Hopper {...}
-12:10:56 [INF] 0HNQMH258C9FH:00000001 Serilog.AspNetCore.RequestLoggingMiddleware HTTP POST /api/quotes responded 201 in 121.3466 ms {...}
+13:33:47 [INF] 0HNQMIG8K2SUQ:00000002 0629da9d7c35422f7c671489dfc25477 b46217aff6b2838f QuotesApi.Repositories.QuoteRepository Fetching quotes page 1 with size 10 {...}
+13:33:47 [INF] 0HNQMIG8K2SUQ:00000002 0629da9d7c35422f7c671489dfc25477 ccb163f820a54d23 Microsoft.EntityFrameworkCore.Database.Command Executed DbCommand (0ms) [...] LIMIT @p1 OFFSET @p {...}
+13:33:47 [INF] 0HNQMIG8K2SUQ:00000002 0629da9d7c35422f7c671489dfc25477 b46217aff6b2838f Serilog.AspNetCore.RequestLoggingMiddleware HTTP GET /api/quotes responded 200 in 1.8484 ms {...}
 ```
+
+The EF line has its own `SpanId`: it is logged while the EF span is the current `Activity`.
+
+## Tracing
+
+OpenTelemetry (`Extensions/TelemetryExtensions.cs`, `builder.Services.AddTelemetry(...)`) turns every request into a trace:
+
+- ASP.NET Core instrumentation: one server span per request, and an incoming `traceparent` header continues the caller's trace
+- EF Core instrumentation (a beta package, pinned exactly): one child span per SQL command
+- HttpClient instrumentation: outbound calls, e.g. the Entra metadata/JWKS download
+- a custom span `refresh-token.rotate` in `RefreshTokenService.RotateAsync`, tagged `user.id`, `token.family_id` and `rotate.outcome`. Reuse detection adds a `token.reuse_detected` event and marks the span as an error. The raw token and the email are never tags.
+
+Spans go to an OTLP exporter only when `OpenTelemetry:OtlpEndpoint` is set. `appsettings.Development.json` sets `http://localhost:4317`, and the base config and tests leave it unset, so they never try to reach a collector. Serilog's `{TraceId}` reads the same `Activity.Current`, so a log line's trace id is the id you look for in the dashboard.
+
+Run the standalone Aspire dashboard locally (Docker), then the API, then open the UI:
+
+```
+docker compose -f docker-compose.otel.yml up -d    # aspire-dashboard:13.6.5: UI 18888, OTLP host 4317 -> 18889 (gRPC), 4318 -> 18890 (HTTP)
+dotnet run --project QuotesApi                      # Development
+# open http://localhost:18888, Traces, resource quotes-api
+docker compose -f docker-compose.otel.yml down     # when done
+```
+
+The compose file maps host port 4317 to the dashboard's OTLP port 18889, so the app's endpoint stays the standard `localhost:4317`. `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` skips the login token: fine on a dev machine, never on a shared one. The dashboard keeps telemetry in memory only, so restarting it clears every trace.
+
+`GET /api/quotes` shows the server span with an EF span under it. `POST /api/auth/refresh` shows `refresh-token.rotate` with its EF spans (lookup, find user, update + insert) under it.
 
 ## Tests
 
@@ -314,16 +340,16 @@ Four test projects, from fast unit tests to slower integration tests (the testin
 | `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
 | `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
 | `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
-| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation. The same 19 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
+| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation, tracing spans. The same 24 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
-dotnet test QuotesApi.slnx                                                 # everything (186 tests): needs Docker running
+dotnet test QuotesApi.slnx                                                 # everything (196 tests): needs Docker running
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
-dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 38: needs Docker running
-dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (19), no Docker
-dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (19)
+dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 48: needs Docker running
+dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (24), no Docker
+dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (24)
 ```
 
 The SQL Server tests need Docker (Docker Desktop on Windows). The first run pulls
@@ -382,6 +408,7 @@ QuotesApi/
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header
+├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured
 ├── Models/Quote.cs                    # database entity
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
@@ -426,6 +453,8 @@ Quotes.Tests.Integration/
 ├── AuthEndpointsTests.cs              # login 200/401/400, refresh -> logout -> refresh 401
 ├── CollectionsEndpointsTests.cs       # add existing/missing quote 200/404, another user's edit 403
 ├── IsolationTests.cs                  # two tests each expect exactly one quote: no shared database
-├── Sqlite/SqliteTests.cs              # runs the 5 abstract classes on SQLite    [Trait Db=Sqlite]
-├── SqlServer/SqlServerTests.cs        # runs the 5 abstract classes on SQL Server [Trait Db=SqlServer]
+├── TracingTests.cs                    # in-memory exporter: server -> EF spans, rotate span tags, traceparent, OTLP on/off
+├── Sqlite/SqliteTests.cs              # runs the 6 abstract classes on SQLite    [Trait Db=Sqlite]
+├── SqlServer/SqlServerTests.cs        # runs the 6 abstract classes on SQL Server [Trait Db=SqlServer]
+docker-compose.otel.yml                # local Aspire dashboard (UI 18888, OTLP 4317/4318)
 ```
