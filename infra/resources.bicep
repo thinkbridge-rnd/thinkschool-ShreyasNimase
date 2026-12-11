@@ -99,6 +99,11 @@ module quotesApi 'br/public:avm/res/app/container-app:0.8.0' = {
             value: monitoring.outputs.applicationInsightsConnectionString
           }
           {
+            // App reads ApplicationInsights:ConnectionString; "__" becomes ":" in .NET config
+            name: 'ApplicationInsights__ConnectionString'
+            value: monitoring.outputs.applicationInsightsConnectionString
+          }
+          {
             name: 'AZURE_CLIENT_ID'
             value: quotesApiIdentity.outputs.clientId
           }

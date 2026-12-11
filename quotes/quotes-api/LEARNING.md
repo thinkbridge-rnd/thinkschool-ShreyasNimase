@@ -455,3 +455,20 @@ Notes written after each stage.
   - an ingress target port that isn't 8080: unhealthy revision, 502/504
   - a second Container Apps environment in a region that already has one: preflight fails
   - ACR Basic, Log Analytics and one always-on replica cost money until `azd down --purge`
+
+## Day 5 Piece 5: Verify in App Insights with KQL
+
+- Added:
+  - in `infra/resources.bicep`: env var `ApplicationInsights__ConnectionString` = `monitoring.outputs.applicationInsightsConnectionString`, next to the existing `APPLICATIONINSIGHTS_CONNECTION_STRING`. No C# or test change: `TelemetryExtensions.AddTelemetry` already turns on `UseAzureMonitor` when that key is set.
+  - `azd provision --preview` (only `quotes-api` really changed; Registry and App Insights "modify" lines were what-if noise), then `azd provision`: new revision `quotes-api--0000001`, Healthy, same image
+  - [`submissions/day5/piece5-app-insights-kql`](../../submissions/day5/piece5-app-insights-kql): `traffic.ps1` (40 rounds of 5 calls), `endpoint-latency.kql` (saved as the function `EndpointLatency`, category ThinkSchool), `results.png`
+- Result: `cloud_RoleName` = `quotes-api`, 107 rows. `GET /api/quotes/` p50 1.61 ms / p99 612.76 ms, `GET /health` 1.47 / 307.49, `POST /api/quotes/` (401) 0.74 / 35.77, unknown routes (401) under 24 ms p99.
+- Learned: the bug was silent. azd's Bicep sets the standard `APPLICATIONINSIGHTS_CONNECTION_STRING`, but Day 4's guard reads `ApplicationInsights:ConnectionString` (from Key Vault, which isn't set up in Azure). The app started fine, and the exporter simply wasn't registered.
+- Learned: request `name` is the route template (`GET /api/quotes/`, with the trailing slash), and unknown routes keep their raw path. With ~20 rows, p99 is the single slowest request, here the first call on a fresh revision.
+- Learned: `Azure.Monitor.OpenTelemetry.AspNetCore` 1.5.0+ samples at 5 traces/s by default (`RateLimitedSampler`, CHANGELOG "Breaking Changes"). The script ran at ~10 req/s, so ~half were dropped, and `itemCount` stayed 1, so `count()` doesn't scale back up. `SamplingRatio = 1.0f` plus `TracesPerSecond = null` would keep all of them.
+- What would break this:
+  - an env var name mismatch on either side: no error, no telemetry
+  - ingestion delay (minutes) and the default sampler: counts are low or partial
+  - a new revision: `/tmp/quotes.db` reset and cold first requests inflating p99
+  - `EndpointLatency` lives in `appi-nf2jrcycpza5w` only; a new azd environment or `azd down` loses it (the `.kql` file is the copy)
+  - a route rename or template change: a new `name`, so `by name` splits the history
