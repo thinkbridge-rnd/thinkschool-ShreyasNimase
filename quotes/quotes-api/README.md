@@ -9,6 +9,7 @@ and SQLite.
 - .NET 10 SDK
 - `dotnet-ef` tool (`dotnet tool install --global dotnet-ef`)
 - Optional, for Entra tokens: Azure CLI (`winget install -e --id Microsoft.AzureCLI`)
+- Optional, for the SQL Server tests and the container image: Docker Desktop
 
 ## Authentication setup (one time)
 
@@ -54,6 +55,36 @@ dotnet run
 The app applies EF Core migrations at startup, creating `quotes.db` on the
 first run. The URL and port are printed in the console.
 
+## Container image
+
+The .NET SDK builds the image itself (`/t:PublishContainer`), so there is no Dockerfile. The settings are in `QuotesApi.csproj`:
+
+```xml
+<PropertyGroup Label="Container">
+  <ContainerRepository>quotes-api</ContainerRepository>
+  <ContainerImageTag>0.1.0</ContainerImageTag>
+  <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:10.0-alpine</ContainerBaseImage>
+</PropertyGroup>
+```
+
+`ContainerImageName` is obsolete since .NET 8 (warning CONTAINER003), so this uses `ContainerRepository`. Port 8080 and the non-root `app` user (UID 1654) are SDK and base-image defaults.
+
+```powershell
+# from the repo root, Docker running
+dotnet publish quotes/quotes-api/QuotesApi --os linux-musl --arch x64 /t:PublishContainer
+$key = [Convert]::ToBase64String([byte[]](1..32 | ForEach-Object { Get-Random -Maximum 256 }))   # throwaway
+docker run -d --name quotes-api -p 8080:8080 -e "Jwt__Key=$key" -e "ConnectionStrings__Quotes=Data Source=/tmp/quotes.db" quotes-api:0.1.0
+curl.exe -i http://localhost:8080/health      # 200 Healthy
+docker rm -f quotes-api
+```
+
+- **`--os linux-musl`, not `linux`:** Alpine uses musl. A `linux-x64` (glibc) build still produces an image with no warning, but it crashes on start with `DllNotFoundException: e_sqlite3`.
+- **`Jwt__Key`:** the container runs as Production, so user-secrets are not loaded. Without the key, `ValidateOnStart` stops the app at boot.
+- **`ConnectionStrings__Quotes`:** the default `quotes.db` would go in `/app`, which root owns, so the `app` user can't create it (`SQLite Error 14`). `/tmp` is writable, but its data is lost when the container is removed: use a volume or SQL Server for anything real.
+- The image is 78.7 MB compressed (267 MB on disk).
+
+`GET /health` runs an EF Core `DbContext` check (`AddDbContextCheck<QuoteDbContext>`), so `Healthy` means the database answers, not just that the process is up. It is `.AllowAnonymous()` because probes send no token, and the fallback policy would otherwise return 401.
+
 ## Endpoints
 
 | Method | Path                        | Auth      | Description                                              | Success                 | Errors   |
@@ -69,6 +100,7 @@ first run. The URL and port are printed in the console.
 | GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
 | POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
 | DELETE | `/api/collections/{id}/items/{quoteId}` | Bearer + `can-edit-own-collection` | Remove a quote from your collection        | 204                     | 400, 401, 403, 404 |
+| GET    | `/health`                   | -         | Health check, including the database (`text/plain`)     | 200 `Healthy`           | 503 `Unhealthy` |
 
 Validation rules: `author` and `text` are required; author max 200 characters,
 text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 or more, and `size` must be between 1 and 100.
@@ -243,7 +275,7 @@ don't change when a rule does.
 **Secure by default.** `AddAuthorization` sets a `FallbackPolicy` of
 `RequireAuthenticatedUser()`. It applies to every endpoint that names no policy, so
 a forgotten endpoint answers `401` instead of being open. Public endpoints opt out
-with `.AllowAnonymous()`: only `/api/auth/*` and the two quote GETs do.
+with `.AllowAnonymous()`: only `/api/auth/*`, the two quote GETs and `/health` do.
 `EndpointPolicyGuardTests` reads every mapped endpoint and fails, naming the route,
 if a POST/PUT/PATCH/DELETE names no policy and isn't marked `.AllowAnonymous()`.
 
@@ -403,16 +435,16 @@ Four test projects, from fast unit tests to slower integration tests (the testin
 | `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
 | `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
 | `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
-| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation, tracing spans. The same 24 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
+| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation, tracing spans, `/health`. The same 34 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
-dotnet test QuotesApi.slnx                                                 # everything (196 tests): needs Docker running
+dotnet test QuotesApi.slnx                                                 # everything (232 tests): needs Docker running
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
-dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 48: needs Docker running
-dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (24), no Docker
-dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (24)
+dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 68: needs Docker running
+dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (34), no Docker
+dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (34)
 ```
 
 The SQL Server tests need Docker (Docker Desktop on Windows). The first run pulls
@@ -466,7 +498,8 @@ reportgenerator -reports:"**/TestResults/**/coverage.cobertura.xml" -targetdir:c
 
 ```
 QuotesApi/
-├── Program.cs                         # startup: registers services, migrates, maps endpoints
+├── Program.cs                         # startup: registers services, migrates, maps endpoints + /health
+├── QuotesApi.csproj                   # packages + container image settings (PublishContainer)
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
@@ -517,7 +550,8 @@ Quotes.Tests.Integration/
 ├── CollectionsEndpointsTests.cs       # add existing/missing quote 200/404, another user's edit 403
 ├── IsolationTests.cs                  # two tests each expect exactly one quote: no shared database
 ├── TracingTests.cs                    # in-memory exporter: server -> EF spans, rotate span tags, traceparent, OTLP on/off
-├── Sqlite/SqliteTests.cs              # runs the 6 abstract classes on SQLite    [Trait Db=Sqlite]
-├── SqlServer/SqlServerTests.cs        # runs the 6 abstract classes on SQL Server [Trait Db=SqlServer]
+├── HealthEndpointTests.cs             # anonymous GET /health -> 200 Healthy (guards .AllowAnonymous())
+├── Sqlite/SqliteTests.cs              # runs the 7 abstract classes on SQLite    [Trait Db=Sqlite]
+├── SqlServer/SqlServerTests.cs        # runs the 7 abstract classes on SQL Server [Trait Db=SqlServer]
 docker-compose.otel.yml                # local Aspire dashboard (UI 18888, OTLP 4317/4318)
 ```

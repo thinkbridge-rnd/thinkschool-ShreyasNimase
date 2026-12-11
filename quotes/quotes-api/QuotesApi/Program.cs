@@ -25,6 +25,7 @@ builder.Services.AddSerilog((services, lc) => lc
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddTelemetry(builder.Configuration);   // DI only: no static Sdk provider, tests start many hosts
 builder.Services.AddJwtAuth(builder.Configuration);
+builder.Services.AddHealthChecks().AddDbContextCheck<QuoteDbContext>();   // healthy = the app can reach its database
 
 var app = builder.Build();
 
@@ -46,5 +47,6 @@ app.UseAuthorization();    // are you allowed? enforces .RequireAuthorization()
 app.MapAuthEndpoints();
 app.MapQuoteEndpoints();
 app.MapCollectionEndpoints();
+app.MapHealthChecks("/health").AllowAnonymous();   // the fallback policy would 401 it; probes send no token
 
 app.Run();
