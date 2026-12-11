@@ -146,3 +146,9 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 - Done: installed the `containerapp` CLI extension, registered `Microsoft.App`, then created `thinkschool-rg` and `thinkschool-env` (Consumption) in centralindia. `env create` also made a Log Analytics workspace for the environment's logs. The commands and the redacted `env show` JSON are in [`submissions/day5/piece3-container-apps`](submissions/day5/piece3-container-apps). No app is deployed yet.
 - Learned: the environment is the shared, long-lived boundary (network, one ingress IP and domain, logs). An app is one image plus scale rules on top of it, and a revision is an immutable snapshot of that app, so several can run side by side for blue-green or canary. Details are in the Quotes log.
 - What would break this: `Microsoft.App` not registered or the extension missing; capacity or quota limits in the region; a `--target-port` that isn't 8080; committing the subscription ID or workspace keys.
+
+## Day 5 Piece 4: Deploy with azd
+
+- Done: `azd init` at the repo root (`azure.yaml` with only `quotes-api`), `azd infra gen` for Bicep in `infra/`, then `azd up` built the image, pushed it to ACR and deployed it to Container Apps. The live `/health` returns 200 Healthy. The `azure.yaml`, redacted output, URL and curls are in [`submissions/day5/piece4-azd-deploy`](submissions/day5/piece4-azd-deploy).
+- Learned: azd publishes .NET containers with a hard-coded `-r linux-x64`, which brought back the Piece 2 glibc-on-Alpine crash. A conditional base image fixed it. The first `azd up` failed because the subscription allows one Container Apps environment per region, so the Bicep now reuses Piece 3's `thinkschool-env`. Details are in the Quotes log.
+- What would break this: `Jwt__Key` not mapped; an unwritable SQLite path; glibc-on-musl; `/tmp` data lost on every revision; ingress port not 8080; ACR and Log Analytics costing money until `azd down --purge`.

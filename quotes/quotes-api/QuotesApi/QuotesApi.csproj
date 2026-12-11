@@ -13,6 +13,8 @@
     <ContainerRepository>quotes-api</ContainerRepository>
     <ContainerImageTag>0.1.0</ContainerImageTag>
     <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:10.0-alpine</ContainerBaseImage>
+    <!-- azd publishes -r linux-x64 (glibc) to ACR via -p:ContainerRegistry; Alpine is musl, so use the glibc (Ubuntu) image there -->
+    <ContainerBaseImage Condition="'$(ContainerRegistry)' != ''">mcr.microsoft.com/dotnet/aspnet:10.0</ContainerBaseImage>
   </PropertyGroup>
 
   <ItemGroup>
