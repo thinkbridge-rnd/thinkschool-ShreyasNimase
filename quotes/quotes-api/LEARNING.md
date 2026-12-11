@@ -432,3 +432,26 @@ Notes written after each stage.
   - region capacity or quota limits in centralindia
   - `--target-port` not 8080: the revision is unhealthy or ingress gives 502/504
   - committing the subscription ID or workspace keys unredacted
+
+## Day 5 Piece 4: Deploy with azd
+
+- Added:
+  - azd 1.40.2 (`winget install microsoft.azd`). Then `azd init -e quotes-api-dev -l centralindia` at the repo root: "Use code in current directory", "Confirm and continue". It found three .NET projects, and I cut `azure.yaml` down to `quotes-api` (`project: ./quotes/quotes-api/QuotesApi`, `host: containerapp`, `language: dotnet`, port 8080).
+  - `azd infra gen`: azd 1.40 keeps the infra in memory, so this wrote `infra/main.bicep`, `main.parameters.json` and `resources.bicep`
+  - in `resources.bicep`: a `@secure()` `jwtKey` param stored as the Container Apps secret `jwt-key`, `Jwt__Key` taken from it with `secretRef`, and `ConnectionStrings__Quotes` = `Data Source=/tmp/quotes.db`. `jwtKey` is mapped from `${JWT_KEY}`, which I set with `azd env set` (48 random bytes, base64) into `.azure/` (git-ignored).
+  - in `resources.bicep`: the generated environment module replaced by an `existing` reference to `thinkschool-env` in `thinkschool-rg`
+  - in `QuotesApi.csproj`: `ContainerBaseImage` = `aspnet:10.0` (Ubuntu, glibc) when `ContainerRegistry` is set. Piece 2's local build keeps `aspnet:10.0-alpine`.
+  - the evidence is in [`submissions/day5/piece4-azd-deploy`](../../submissions/day5/piece4-azd-deploy)
+- Result: the first `azd up` failed at preflight with `MaxNumberOfRegionalEnvironmentsInSubExceeded`: only one Container Apps environment is allowed per region, and Central India has `thinkschool-env`. After the `existing` change, `azd provision --preview` showed only `Create: Container App`. The second `azd up` succeeded in 3 min 12 s. https://quotes-api.agreeablemeadow-72ef804b.centralindia.azurecontainerapps.io: `/health` 200 `Healthy`, `GET /api/quotes` 200 `[]`, anonymous `POST` 401. Revision `quotes-api--azd-1796985987` (after a second `azd up`) is Running and Healthy, `provisioningState` is `Succeeded`, and the AcrPull role is on the app's managed identity.
+- Learned: `azd up` = provision (Bicep) + publish (image to ACR) + deploy (new revision). `azure.yaml` says what to build, `infra/` where it runs, and `.azure/<env>/.env` holds the per-environment values that stay out of Git.
+- Learned: with no Dockerfile, azd runs `dotnet publish -r linux-x64 -c Release /t:PublishContainer -p:ContainerRegistry=<acr>`, and the RID is hard-coded (`pkg/tools/dotnet/dotnet.go`). On our Alpine base that's the Piece 2 `e_sqlite3` crash again. A condition on the RID wouldn't work, because Piece 2's own `--os linux` build is also `linux-x64`, and a condition on `AZURE_ENV_NAME` wouldn't either, because azd doesn't pass its environment to that `dotnet publish`. `ContainerRegistry` is set only by azd's push to ACR. In .NET 10, `aspnet:10.0` is Ubuntu 24.04, not Debian.
+- Learned: generated templates assume an empty subscription. A Bicep `existing` resource can point at another resource group in the same subscription and region without changing it, and `azd down` won't delete it.
+- Learned: secrets go in as Container Apps secrets with `secretRef`. A plain env value is readable in the portal and in `az containerapp show`.
+- What would break this:
+  - `JWT_KEY` unset in the azd environment, or `Jwt__Key` not mapped: `ValidateOnStart` crashes the app on boot
+  - an unwritable SQLite path: SQLite Error 14 on start
+  - glibc-on-musl: if azd stops passing `-p:ContainerRegistry` or the conditional base image is removed, the `linux-x64` build lands on Alpine and `e_sqlite3` doesn't load
+  - `/tmp` data resets on every new revision or restart, and with no seeded users nobody can log in
+  - an ingress target port that isn't 8080: unhealthy revision, 502/504
+  - a second Container Apps environment in a region that already has one: preflight fails
+  - ACR Basic, Log Analytics and one always-on replica cost money until `azd down --purge`
