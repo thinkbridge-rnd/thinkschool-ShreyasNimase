@@ -66,6 +66,7 @@ first run. The URL and port are printed in the console.
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
 | DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete)                 | 204                     | 401, 403, 404 |
 | POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
+| GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
 | POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
 | DELETE | `/api/collections/{id}/items/{quoteId}` | Bearer + `can-edit-own-collection` | Remove a quote from your collection        | 204                     | 400, 401, 403, 404 |
 
@@ -237,6 +238,7 @@ don't change when a rule does.
 | `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`, `POST /api/collections` |
 | `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's id (`sub`, or `oid` for Entra) | `DELETE /api/quotes/{id}` |
 | `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
+| `can-read-own-collection` | Custom requirement | The collection's `OwnerId` equals the caller's id. No write scope, so a read-only token can read | `GET /api/collections/{id}` |
 
 **Secure by default.** `AddAuthorization` sets a `FallbackPolicy` of
 `RequireAuthenticatedUser()`. It applies to every endpoint that names no policy, so

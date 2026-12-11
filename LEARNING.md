@@ -128,3 +128,9 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 - Done: `JwtOptions` is a record with `TimeSpan` lifetimes. The singleton `TokenService` uses `IOptionsMonitor` (the lifetime reloads live), the scoped `RefreshTokenService` uses `IOptionsSnapshot`, and the bearer handler keeps `IOptions`. A new validator rule: access must be shorter than refresh. C# 14 extension property `user.UserId`. Tests for precedence (base → env file → env var) and for each interface's reload behaviour. 218 tests green, coverage still 100% line.
 - Learned: choose the options interface by the consumer's lifetime, and only make a setting live when nothing else depends on its old value. The issuer and key stay fixed because the validator reads them once. `ValidateOnStart` doesn't protect against a bad edit while running. Details are in the Quotes log.
+
+## Day 5 Piece 1: Diagnose a slow endpoint using traces
+
+- Done: added `GET /api/collections/{id}` (new `can-read-own-collection` policy), first as a deliberate N+1 that loaded each quote separately. The Aspire trace showed it: 53 spans, 52 of them sqlite, 88 ms. Then I fixed it with one `WHERE Id IN (...)` query: 4 spans, 12 ms. A span-count regression test failed on the N+1 code and passes after the fix. Evidence (screenshots, diagnosis, seed script, KQL) is in [`submissions/day5/piece1-slow-endpoint`](submissions/day5/piece1-slow-endpoint). 230 tests green.
+- Learned: one EF span is one database round trip, so N+1 looks like a staircase of identical bars in the waterfall. Local SQLite hides the cost (under 1 ms per query), so the evidence is the span count, not the milliseconds. A test can count spans and keep it from coming back. Details are in the Quotes log.
+- What would break this: a list larger than the database's parameter limit; soft-deleted quotes silently missing from the result; the collection is still loaded twice; sampling can drop the exact trace you want to look at.

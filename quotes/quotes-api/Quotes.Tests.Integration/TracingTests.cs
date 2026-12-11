@@ -12,6 +12,7 @@ using OpenTelemetry.Exporter;
 using OpenTelemetry.Trace;
 using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Dtos;
+using QuotesApi.Endpoints;
 using QuotesApi.Extensions;
 
 namespace Quotes.Tests.Integration;
@@ -73,6 +74,32 @@ public abstract class TracingTests
         trace.Should().Contain(a => a.Source.Name == EfSourceName && HasAncestor(a, rotate, trace));
         trace.SelectMany(a => a.TagObjects).Select(t => t.Value?.ToString())
             .Should().NotContain(v => v != null && (v.Contains(refreshToken) || v.Contains(Email)));
+    }
+
+    [Fact]
+    public async Task Get_Collection_LoadsQuotesInConstantQueries()
+    {
+        // Arrange
+        var spans = new SpanList();
+        await using var factory = CreateFactory();
+        await using var traced = WithSpans(factory, spans);
+        var user = await factory.CreateUserAsync(Email, Password);   // same database as `traced`
+        var setup = factory.CreateAuthedClient(user);
+        var collectionId = await CreateCollectionWithQuotesAsync(setup, quoteCount: 10);
+        var traceId = ActivityTraceId.CreateRandom();
+        var request = Traced(HttpMethod.Get, $"/api/collections/{collectionId}", traceId);
+        request.Headers.Authorization = setup.DefaultRequestHeaders.Authorization;
+
+        // Act
+        var response = await traced.CreateClient().SendAsync(request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var trace = await WaitForTraceAsync(spans, traceId);
+        // Other live hosts nest duplicate EF spans under ours, so count only the outermost one per command.
+        var ef = trace.Where(a => a.Source.Name == EfSourceName).ToList();
+        var dbCommands = ef.Count(a => ef.All(p => p.SpanId != a.ParentSpanId));
+        dbCommands.Should().BeInRange(1, 3);   // 0 would mean no EF spans were seen at all, not a fast query
     }
 
     [Fact]
@@ -213,6 +240,25 @@ public abstract class TracingTests
         }
         return false;
     }
+
+    private static async Task<int> CreateCollectionWithQuotesAsync(HttpClient client, int quoteCount)
+    {
+        var collection = await client.PostAsJsonAsync("/api/collections", new CreateCollectionRequest("Traced"));
+        collection.StatusCode.Should().Be(HttpStatusCode.Created);
+        var collectionId = IdFromLocation(collection);
+
+        for (var i = 0; i < quoteCount; i++)
+        {
+            var quote = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", $"Quote {i}"));
+            quote.StatusCode.Should().Be(HttpStatusCode.Created);
+            var add = await client.PostAsJsonAsync($"/api/collections/{collectionId}/items", new AddItemRequest(IdFromLocation(quote)));
+            add.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        return collectionId;
+    }
+
+    private static int IdFromLocation(HttpResponseMessage response) =>
+        int.Parse(response.Headers.Location!.OriginalString.Split('/').Last());
 
     private static async Task<string> LoginForRefreshTokenAsync(HttpClient client)
     {

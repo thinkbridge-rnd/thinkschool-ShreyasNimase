@@ -1,0 +1,25 @@
+// App Insights (appi-quotes-sn01) KQL for finding slow endpoints.
+// NOT RUN: written for this piece and not yet executed against the workspace.
+
+// 1. Slow endpoints: p95 over 500 ms in the last 24 h.
+requests
+| where timestamp > ago(24h)
+| summarize count(), avg(duration), p95 = percentile(duration, 95) by name
+| where p95 > 500
+| order by p95 desc
+
+// 2. N+1 hunter: database calls per request, averaged per endpoint.
+// Catches N+1 even while the endpoint is still fast (local or small data).
+// The type values are a guess (OTel db.system, e.g. "sqlite"); check them with: dependencies | distinct type
+requests
+| where timestamp > ago(24h)
+| project operation_Id, name
+| join kind=inner (
+    dependencies
+    | where timestamp > ago(24h)
+    | where type in~ ("sqlite", "SQL", "mssql", "microsoft.sql_server")
+    | summarize dbCalls = count() by operation_Id
+  ) on operation_Id
+| summarize requests = count(), avgDbCalls = avg(dbCalls), maxDbCalls = max(dbCalls) by name
+| where avgDbCalls > 10
+| order by avgDbCalls desc
