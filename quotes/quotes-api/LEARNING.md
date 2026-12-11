@@ -419,3 +419,16 @@ Notes written after each stage.
   - `/tmp/quotes.db` lives in the container's writable layer, so `docker rm` loses all data. That needs a volume or SQL Server.
   - Data Protection keys are also kept only in the container (warning in the logs), and nobody can log in because the seeder runs only in Development
   - `-e Jwt__Key=...` is visible in `docker inspect`; in Azure it should be a Container Apps secret or Key Vault
+
+## Day 5 Piece 3: Azure Container Apps environment
+
+- Added (Azure, no code change): `az extension add --name containerapp` (1.3.0b6), `az provider register --namespace Microsoft.App --wait`, then `az group create -n thinkschool-rg -l centralindia` and `az containerapp env create -n thinkschool-env -g thinkschool-rg -l centralindia`. The evidence is in [`submissions/day5/piece3-container-apps`](../../submissions/day5/piece3-container-apps).
+- Result: `provisioningState` `Succeeded` after several minutes in `Waiting`. `environmentMode` is `WorkloadProfiles` with only the `Consumption` profile (the CLI's current default), plus a `defaultDomain` under `centralindia.azurecontainerapps.io`, one public `staticIp`, and logs going to the auto-created workspace `workspace-thinkschoolrgq9vl`.
+- Learned: the environment holds what apps share (virtual network, ingress IP and domain, Log Analytics), so it's created once. Apps and revisions go on top of it. A revision is an immutable snapshot of an app's template, and traffic can be split between revisions for blue-green or canary.
+- Learned: the flags for deploying `quotes-api` next: `--ingress external` for a public HTTPS endpoint, `--target-port 8080` because that's where the SDK image listens (`ASPNETCORE_HTTP_PORTS`), and `--scale-rule-*` (for example HTTP concurrency) with `--min-replicas` / `--max-replicas`.
+- Learned: `env show` output carries the subscription ID (inside every resource ID), the workspace `customerId` and the creator's email in `systemData`, so I redacted them before committing.
+- What would break this:
+  - `Microsoft.App` not registered, or the `containerapp` extension missing: `env create` fails
+  - region capacity or quota limits in centralindia
+  - `--target-port` not 8080: the revision is unhealthy or ingress gives 502/504
+  - committing the subscription ID or workspace keys unredacted
