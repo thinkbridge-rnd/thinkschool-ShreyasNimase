@@ -21,13 +21,13 @@ public static class QuoteEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var quotes = await repo.GetPageAsync(page, size, ct);
-            return Results.Ok(quotes.Select(ToResponse));
+            return Results.Ok(quotes.Select(QuoteResponse.From));
         }).AllowAnonymous();   // reading quotes is public
 
         group.MapGet("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var quote = await repo.GetByIdAsync(id, ct);
-            return quote is null ? Results.NotFound() : Results.Ok(ToResponse(quote));
+            return quote is null ? Results.NotFound() : Results.Ok(QuoteResponse.From(quote));
         }).AllowAnonymous();
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
@@ -39,7 +39,7 @@ public static class QuoteEndpoints
         return Results.Problem(title: "Business rule violated", detail: result.Error, statusCode: 400);
 
     var quote = await repo.AddAsync(result.Quote!, ct);
-    return Results.Created($"/api/quotes/{quote.Id}", ToResponse(quote));
+    return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
 }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
@@ -50,6 +50,4 @@ public static class QuoteEndpoints
 
         return app;
     }
-
-    private static QuoteResponse ToResponse(Quote q) => new(q.Id, q.Author, q.Text, q.CreatedAtUtc);
 }

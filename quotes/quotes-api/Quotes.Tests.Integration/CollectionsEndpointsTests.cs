@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Quotes.Tests.Integration.Infrastructure;
+using QuotesApi.Auth;
 using QuotesApi.Dtos;
 using QuotesApi.Endpoints;
 
@@ -49,9 +50,110 @@ public abstract class CollectionsEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    private static async Task<int> CreateQuoteAsync(HttpClient client)
+    [Fact]
+    public async Task GetById_Owner_Returns200WithQuotesInAddedOrder()
     {
-        var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var client = factory.CreateAuthedClient(user);
+        var first = await CreateQuoteAsync(client, "First");
+        var second = await CreateQuoteAsync(client, "Second");
+        var deleted = await CreateQuoteAsync(client, "Deleted");
+        var collectionId = await CreateCollectionAsync(client);
+        foreach (var quoteId in new[] { second, deleted, first })
+        {
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddSeconds(1);   // distinct AddedAt, so the order is testable
+            (await client.PostAsJsonAsync($"/api/collections/{collectionId}/items", new AddItemRequest(quoteId)))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        (await client.DeleteAsync($"/api/quotes/{deleted}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Act
+        var response = await client.GetAsync($"/api/collections/{collectionId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<CollectionResponse>();
+        body!.Id.Should().Be(collectionId);
+        body.Name.Should().Be("Favourites");
+        body.Quotes.Select(q => q.Id).Should().Equal(second, first);
+    }
+
+    [Fact]
+    public async Task GetById_ReadOnlyToken_Returns200()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(user));
+        var readOnly = factory.CreateAuthedClient(user, Policies.ScopeRead);
+
+        // Act
+        var response = await readOnly.GetAsync($"/api/collections/{collectionId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<CollectionResponse>();
+        body!.Quotes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetById_MissingCollection_Returns404()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var client = factory.CreateAuthedClient(user);
+
+        // Act
+        var response = await client.GetAsync("/api/collections/999");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetById_NotTheOwner_Returns403()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var owner = await factory.CreateUserAsync("ada@test.local", Password);
+        var other = await factory.CreateUserAsync("bob@test.local", Password);
+        var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(owner));
+
+        // Act
+        var response = await factory.CreateAuthedClient(other).GetAsync($"/api/collections/{collectionId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task GetById_NoToken_Returns401()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var owner = await factory.CreateUserAsync("ada@test.local", Password);
+        var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(owner));
+
+        // Act
+        var response = await factory.CreateClient().GetAsync($"/api/collections/{collectionId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    private static async Task<int> CreateCollectionAsync(HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync("/api/collections", new CreateCollectionRequest("Favourites"));
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return IdFromLocation(response);
+    }
+
+    private static async Task<int> CreateQuoteAsync(HttpClient client, string text = "Hello")
+    {
+        var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", text));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return IdFromLocation(response);
     }

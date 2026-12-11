@@ -32,6 +32,11 @@ public class QuoteRepository : IQuoteRepository
         return await _db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id, ct);
     }
 
+    public async Task<IReadOnlyList<Quote>> GetByIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        return await _db.Quotes.AsNoTracking().Where(q => ids.Contains(q.Id)).ToListAsync(ct);
+    }
+
     public async Task<Quote> AddAsync(Quote quote, CancellationToken ct)
     {
         _db.Quotes.Add(quote);

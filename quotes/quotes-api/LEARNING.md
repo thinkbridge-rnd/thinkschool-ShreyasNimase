@@ -375,3 +375,26 @@ Notes written after each stage.
   - config mounted into containers or Kubernetes via symlink swaps doesn't always fire file-change events, so the reload never happens
   - a key renamed in code but not in config (or the reverse) binds nothing, and the defaults hide it, since they're the same 15 min / 7 days
   - `Jwt__X` set as an env var overrides `appsettings.json` everywhere, which is easy to forget when debugging "why isn't my change applied?"
+
+## Day 5 Piece 1: Diagnose a slow endpoint using traces
+
+- Added:
+  - `GET /api/collections/{id}`: the collection with its quotes (`CollectionResponse`), in the order they were added (sorted by `AddedAt`, because the database returns owned items in no fixed order). Soft-deleted quotes are left out.
+  - the `can-read-own-collection` policy: user id + `CollectionOwnerRequirement`, without the write scope. Reusing `can-edit-own-collection` would make a read-only token get 403 just for reading.
+  - `QuoteResponse.From(Quote)` replaces the private `ToResponse` in `QuoteEndpoints`, so both endpoint files share one mapping
+  - first, the deliberately naive version: a `foreach` over the items with `await GetByIdAsync` per item (the N+1). It was captured in `before.png`, then replaced.
+  - the fix: `IQuoteRepository.GetByIdsAsync(ids)` = `AsNoTracking().Where(q => ids.Contains(q.Id))`, one query, then a dictionary by Id in the endpoint
+  - tests: 5 integration tests for the GET (200 in added order with a soft-deleted quote skipped, 200 with a read-only token, 404, 403, 401), and `Get_Collection_LoadsQuotesInConstantQueries` in `TracingTests` (10 items, at most 3 database commands). All run on SQLite and SQL Server.
+  - `submissions/day5/piece1-slow-endpoint/`: `seed.ps1` (a collection with 50 quotes; credentials read from user-secrets, never printed), the diagnosis `README.md`, `before.png` / `after.png` and `slow-endpoints.kql` (not run)
+- Result: before the fix, the Aspire trace for collection 1 (50 quotes) had 53 spans (1 server + 52 sqlite), 88 ms, 70–87 ms on warm calls. After: 4 spans (1 + 3), 11.6 ms, 10–18 ms warm. The new test failed with "found 12" on the N+1 code and passes after the fix. 230 tests green, coverage 99% line and 99% branch (gate 80%).
+- Learned: one EF span is one database round trip. N+1 looks like a staircase of identical short bars under the server span, and opening one shows the same `SELECT ... WHERE Id = @p` every time.
+- Learned: local SQLite hides N+1, because each query takes under 1 ms, so 52 queries were still only about 80 ms. The span count is the evidence, not the milliseconds. In production, 1–5 ms of network per round trip makes it 50–250 ms, and it grows with every item.
+- Learned: EF 10 translates `ids.Contains(q.Id)` to `IN (@ids1, @ids2, ...)`, one parameter per value (padded so query plans can be reused), not a single JSON parameter.
+- Learned: counting spans in a test isn't as simple as filtering by TraceId. Every live test host (the parent factory, and tests running in parallel) has its own EF instrumentation on the same process-wide events, so each SQL command got duplicate EF spans nested under ours, with the same TraceId. My first count was 24 instead of 12, and the test was flaky. Counting only the outermost EF span per command gives the real number of round trips.
+- Learned: I proved each new test catches what it claims. I temporarily put the N+1 loop back (the span test went red with 12) and switched the GET to `can-edit-own-collection` (the read-only test went red with 403), then restored both.
+- What would break this:
+  - a list bigger than the parameter limit (SQL Server allows 2100 parameters per command). Collections cap at 50 items, but reusing `GetByIdsAsync` for an unbounded list would fail.
+  - soft-deleted quotes silently disappear from a collection; the caller gets no hint that something was removed
+  - the collection is still loaded twice (owner check + endpoint). It's a fixed extra query, not an N+1, and it's left as a possible further improvement.
+  - sampling: App Insights stamped the after trace with `microsoft.sample_rate = 25`, so the exact slow request you want to look at may never be exported
+  - the span-count test depends on the beta EF instrumentation's source name. If an upgrade renames it, the count becomes 0, so the test asserts 1 to 3, not just "at most 3", and fails instead of passing for nothing.

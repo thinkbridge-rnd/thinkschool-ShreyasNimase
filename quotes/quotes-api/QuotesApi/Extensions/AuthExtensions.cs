@@ -135,6 +135,12 @@ public static class AuthExtensions
                 .RequireAuthenticatedUser()
                 .RequireAssertion(ctx => HasWriteScope(ctx.User) && HasUserId(ctx.User))
                 .AddRequirements(new CollectionOwnerRequirement()));
+
+            // No write-scope check: reading your own collection must not demand quotes.write.
+            options.AddPolicy(Policies.CanReadOwnCollection, p => p
+                .RequireAuthenticatedUser()
+                .RequireAssertion(ctx => HasUserId(ctx.User))
+                .AddRequirements(new CollectionOwnerRequirement()));
         });
 
         // Scoped, not singleton: the handlers use repositories -> QuoteDbContext (one per request).
