@@ -87,10 +87,12 @@ public static class AuthExtensions
         // Entra handler: no key here. Authority points at Entra's OIDC metadata, and the handler
         // downloads and caches Microsoft's public signing keys (JWKS) from it.
         services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
-            .Configure<IOptions<EntraOptions>>((bearer, entra) =>
+            .Configure<IOptions<EntraOptions>, IHttpClientFactory>((bearer, entra, factory) =>
             {
                 var e = entra.Value;
                 bearer.Authority = e.Authority;
+                // Metadata + JWKS download goes through the resilient client (retry, breaker, timeout).
+                bearer.Backchannel = factory.CreateClient(ResilienceExtensions.EntraBackchannel);
                 bearer.MapInboundClaims = false;   // keep "oid"/"scp"/"tid" as-is
                 bearer.TokenValidationParameters = new TokenValidationParameters
                 {

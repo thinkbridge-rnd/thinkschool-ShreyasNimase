@@ -24,6 +24,7 @@ builder.Services.AddSerilog((services, lc) => lc
     writeToProviders: true);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddTelemetry(builder.Configuration);   // DI only: no static Sdk provider, tests start many hosts
+builder.Services.AddResilientHttpClients(builder.Configuration);   // Entra metadata/JWKS client: retry, breaker, timeout
 builder.Services.AddJwtAuth(builder.Configuration);
 builder.Services.AddHealthChecks().AddDbContextCheck<QuoteDbContext>();   // healthy = the app can reach its database
 
