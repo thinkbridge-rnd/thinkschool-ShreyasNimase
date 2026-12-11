@@ -254,7 +254,7 @@ fake RSA key, so they need no network or real token.
 **Known limits (what would break this):**
 
 - An app registration still on v1 tokens (`iss = https://sts.windows.net/{tenant}/`) gets `401` on every Entra call.
-- The first Entra request needs outbound HTTPS to `login.microsoftonline.com` to fetch the keys.
+- The first Entra request needs outbound HTTPS to `login.microsoftonline.com` to fetch the keys. Brief failures are retried (see [Resilience](#resilience)).
 - Only this tenant is accepted (exact issuer match). Multi-tenant would need issuer checks per `tid`.
 - Entra users have no row in `Users`, and their `sub` differs from ours. A "current user" feature has to use the `oid` claim.
 
@@ -426,20 +426,43 @@ requests
 
 Only things that need someone to act get an alert; everything else is a query or a dashboard. The distro samples by rate by default, so during a burst some individual requests are missing, while `count()` and `avg()` stay correct because each kept item carries its sample count.
 
+## Resilience
+
+The API's one outbound HTTP call of its own is the Entra JwtBearer handler downloading OIDC metadata and JWKS keys from `login.microsoftonline.com`. It goes through the named client `entra-oidc` (`Extensions/ResilienceExtensions.cs`, `builder.Services.AddResilientHttpClients(...)`), which has a `Microsoft.Extensions.Http.Resilience` (Polly 8) pipeline. `AuthExtensions` sets it as the Entra scheme's `Backchannel`. Key Vault and App Insights use the Azure SDK's own retry.
+
+Strategies, outermost first (Polly runs the first one added as the outermost):
+
+| Strategy | Setting (`"Resilience"` in `appsettings.json`) | Does |
+| -------- | ---------------------------------------------- | ---- |
+| Total timeout | `TotalTimeout` `00:00:10` | caps the whole call, retries included |
+| Retry | `MaxRetryAttempts` 3, `RetryBaseDelay` `00:00:01` | exponential backoff with jitter on 5xx, 408, 429, `HttpRequestException`, attempt timeout; logs `Retry {Attempt} for {Client} after {Delay}ms: {Outcome}` (Warning) |
+| Circuit breaker | `FailureRatio` 0.5, `SamplingDuration` `00:00:30`, `MinimumThroughput` 10, `BreakDuration` `00:00:15` | opens at 50% failures in 30 s; logs opened (Error) and closed (Information) |
+| Attempt timeout | `AttemptTimeout` `00:00:03` | caps one attempt, so a hung call is retried; logs a Warning |
+
+`ResilienceOptionsValidator` checks the section at startup (positive values, `AttemptTimeout < TotalTimeout`, `MinimumThroughput >= 2`). After the last retry the final 5xx or exception goes back to JwtBearer, and Polly's telemetry logs the failed attempt at Error, so nothing is swallowed. Logs carry only the status code or exception type, never the URL or body.
+
+**Known limits (what would break this):**
+
+- An open breaker blocks every Entra login for `BreakDuration`, even if Entra recovers sooner.
+- Up to 4 calls per request add load to a dependency that's already struggling.
+- With our own `Backchannel`, JwtBearer's `BackchannelTimeout` (1 min) and 10 MB response cap no longer apply. `HttpClient`'s 100 s default remains, so the 10 s `TotalTimeout` is the real limit.
+- The default `MinimumThroughput` (100) would never trip on a metadata endpoint, hence 10.
+
 ## Tests
 
 Four test projects, from fast unit tests to slower integration tests (the testing pyramid):
 
 | Project                  | Kind        | What it tests                                                       | Tools                                  |
 | ------------------------ | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
-| `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection | xUnit, FluentAssertions, NSubstitute, `FakeClock`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
 | `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
 | `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation, tracing spans, `/health`. The same 34 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
 
 ```
-dotnet test QuotesApi.slnx                                                 # everything (232 tests): needs Docker running
+dotnet test QuotesApi.slnx                                                 # everything (235 tests): needs Docker running
 dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
+dotnet test Quotes.Tests.Unit --filter ResilienceExtensionsTests --logger "console;verbosity=detailed"   # shows the retry log lines
 dotnet test QuotesApi.Tests.Domain
 dotnet test QuotesApi.Tests
 dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 68: needs Docker running
@@ -457,6 +480,7 @@ Conventions in `Quotes.Tests.Unit`:
 - Every test has `// Arrange`, `// Act` and `// Assert` sections and builds everything it needs itself, with no constructor setup and no shared fields.
 - `[Theory]` + `[InlineData]` for the same rule with several inputs.
 - Time comes from `TestDoubles/FakeClock` (settable `UtcNow`). `ITokenService` is an NSubstitute stub. `RefreshTokenService` tests each get their own SQLite in-memory database.
+- HTTP resilience: `TestDoubles/SequenceHandler` replaces the network under the real pipeline (`ConfigurePrimaryHttpMessageHandler`) and returns status codes in order. `TestDoubles/TestOutputLoggerProvider` records log lines for asserts and echoes them to the test output. `RetryBaseDelay` is shrunk to 10 ms, so retries take milliseconds.
 
 How `Quotes.Tests.Integration` works:
 
@@ -483,7 +507,7 @@ dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir M
 1. restore, `build --no-restore`, then `test --no-build` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`, EF `Migrations/` excluded)
 2. ReportGenerator merges the four `coverage.cobertura.xml` files into `coverage-report/`
 3. the `test-results` (TRX) and `coverage` (HTML) artifacts are uploaded, even when tests fail
-4. the job fails if line coverage is below 80% (currently 100%)
+4. the job fails if line coverage is below 80% (currently 98.8%)
 
 `main` requires the `build-and-test` check, so a PR with red CI can't merge. To run the same thing locally (Docker running):
 
@@ -505,6 +529,9 @@ QuotesApi/
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header
 ├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
+├── Extensions/ResilienceExtensions.cs # AddResilientHttpClients(): "entra-oidc" client with total timeout, retry, breaker, attempt timeout
+├── Extensions/ResilienceOptions.cs    # "Resilience" config section (retry, breaker, timeouts)
+├── Extensions/ResilienceOptionsValidator.cs # "Resilience" startup rules: positive values, AttemptTimeout < TotalTimeout
 ├── Models/Quote.cs                    # database entity
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
@@ -535,6 +562,9 @@ QuotesApi.Tests/
 ├── EndpointPolicyGuardTests.cs        # every mutating endpoint names a policy or is explicitly public
 Quotes.Tests.Unit/
 ├── TestDoubles/FakeClock.cs           # IClock with a settable UtcNow
+├── TestDoubles/SequenceHandler.cs     # fake network: status codes in order, counts calls
+├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
+├── Extensions/ResilienceExtensionsTests.cs # forced 503s: retries, give-up, Entra Backchannel wiring
 ├── Models/                            # QuoteTests, UserTests, RefreshTokenTests
 ├── Auth/                              # JwtOptions(Validator)Tests, EntraOptionsValidatorTests,
 │                                      # TokenServiceTests, RefreshTokenServiceTests

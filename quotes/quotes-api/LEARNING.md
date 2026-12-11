@@ -472,3 +472,23 @@ Notes written after each stage.
   - a new revision: `/tmp/quotes.db` reset and cold first requests inflating p99
   - `EndpointLatency` lives in `appi-nf2jrcycpza5w` only; a new azd environment or `azd down` loses it (the `.kql` file is the copy)
   - a route rename or template change: a new `name`, so `by name` splits the history
+
+## Day 5 Piece 6: Polly resilience on HTTP calls
+
+- Added:
+  - `Microsoft.Extensions.Http.Resilience` 10.11.1 (Polly 8.4.2). `dotnet add` picked 11.1.0, which pulls 11.x `Microsoft.Extensions.*` packages, so I went back to the latest 10.x to match `net10.0`. The vulnerability check is clean.
+  - `Extensions/ResilienceOptions.cs` + `ResilienceOptionsValidator.cs`, bound from a new `"Resilience"` section with `ValidateOnStart`: 3 retries from a 1 s base, breaker at 50% over 30 s (min 10 calls, 15 s break), 10 s total, 3 s per attempt
+  - `Extensions/ResilienceExtensions.cs`: `AddResilientHttpClients` registers the named client `entra-oidc` with `AddResilienceHandler("default", ...)`: total timeout → retry (exponential, jitter, `OnRetry` warning) → circuit breaker (`OnOpened` error, `OnClosed` info) → attempt timeout
+  - `Program.cs` calls it after `AddTelemetry`. In `AuthExtensions.cs`, the Entra bearer sets `Backchannel = factory.CreateClient("entra-oidc")`. The Local scheme and the validation parameters are unchanged.
+  - `Quotes.Tests.Unit/Extensions/ResilienceExtensionsTests.cs` (3 tests) with `TestDoubles/SequenceHandler` (fake network) and `TestDoubles/TestOutputLoggerProvider` (log capture + test output)
+- Result: 503, 503, 200 gives 3 calls and `Retry 1/2 for entra-oidc ... HTTP 503`. Always 503 gives 4 calls, 3 retries, and the final 503 returned. The Entra `Backchannel` retries too. 235/235 green, line coverage 98.8%.
+- Learned: Polly runs the first strategy added as the outermost. The lesson's `.AddRetry().AddCircuitBreaker().AddTimeout()` makes the timeout per attempt, so for a 10 s total I put a timeout first and a per-attempt timeout last (the `AddStandardResilienceHandler` layout).
+- Learned: the circuit breaker's default `MinimumThroughput` is 100 calls per sampling window. A metadata endpoint never gets there, so the breaker would never open. Hence 10.
+- Learned: JwtBearer (release/10.0 source) builds its own backchannel only when `Backchannel` is null, and its `HttpDocumentRetriever` uses it for both the metadata and the JWKS. When I set it, `BackchannelTimeout` (1 min) and the 10 MB cap are not applied, so `HttpClient`'s 100 s default remains and our 10 s total is the real limit.
+- Learned: jitter is visible. Retry 2 waited 3 ms after retry 1's 12.6 ms, because the delay grows only on average. After the last retry Polly's own telemetry logs the failed attempt at Error.
+- What would break this:
+  - retrying a non-idempotent POST: the same write up to 4 times (this client only does GETs)
+  - an open breaker blocks every Entra login for 15 s, even if Entra recovers sooner
+  - retries multiply load on a struggling dependency (up to 4 calls per request)
+  - jitter makes retry timings look random in logs, which hides patterns
+  - removing the 10 s total timeout: a hung Entra call waits `HttpClient`'s 100 s
