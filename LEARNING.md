@@ -140,3 +140,9 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 - Done: `dotnet publish --os linux-musl --arch x64 /t:PublishContainer` builds `quotes-api:0.1.0` on `aspnet:10.0-alpine` with no Dockerfile (78.7 MB compressed). Added an anonymous `/health` with an EF Core DB check, plus a regression test. Running it needs only `Jwt__Key` and a writable SQLite path; `/health` gives 200 Healthy, an anonymous POST gives 401, and the container runs as `app`. 232 tests green, coverage 100% line.
 - Learned: the SDK turns the publish output into an image layer by itself. The RID must match the base image's C library (musl for Alpine), and the SDK doesn't check it. A container is Production with no user-secrets and a read-only `/app`, so config comes from env vars (`__` for `:`). Details are in the Quotes log.
 - What would break this: no `Jwt__Key`; an unwritable DB path; glibc vs musl; a new endpoint hitting the fallback policy's 401; the database lost when the container is removed.
+
+## Day 5 Piece 3: Azure Container Apps environment
+
+- Done: installed the `containerapp` CLI extension, registered `Microsoft.App`, then created `thinkschool-rg` and `thinkschool-env` (Consumption) in centralindia. `env create` also made a Log Analytics workspace for the environment's logs. The commands and the redacted `env show` JSON are in [`submissions/day5/piece3-container-apps`](submissions/day5/piece3-container-apps). No app is deployed yet.
+- Learned: the environment is the shared, long-lived boundary (network, one ingress IP and domain, logs). An app is one image plus scale rules on top of it, and a revision is an immutable snapshot of that app, so several can run side by side for blue-green or canary. Details are in the Quotes log.
+- What would break this: `Microsoft.App` not registered or the extension missing; capacity or quota limits in the region; a `--target-port` that isn't 8080; committing the subscription ID or workspace keys.
