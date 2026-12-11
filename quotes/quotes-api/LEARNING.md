@@ -398,3 +398,24 @@ Notes written after each stage.
   - the collection is still loaded twice (owner check + endpoint). It's a fixed extra query, not an N+1, and it's left as a possible further improvement.
   - sampling: App Insights stamped the after trace with `microsoft.sample_rate = 25`, so the exact slow request you want to look at may never be exported
   - the span-count test depends on the beta EF instrumentation's source name. If an upgrade renames it, the count becomes 0, so the test asserts 1 to 3, not just "at most 3", and fails instead of passing for nothing.
+
+## Day 5 Piece 2: Container image from `dotnet publish` (no Dockerfile)
+
+- Added:
+  - container properties in `QuotesApi.csproj`: `ContainerRepository` `quotes-api`, `ContainerImageTag` `0.1.0`, `ContainerBaseImage` `mcr.microsoft.com/dotnet/aspnet:10.0-alpine`. The exercise said `ContainerImageName`, but SDK 10.0.404 warns it's obsolete (CONTAINER003), so I switched.
+  - `/health`: `AddHealthChecks().AddDbContextCheck<QuoteDbContext>()` + `MapHealthChecks("/health").AllowAnonymous()`, package `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` 10.0.16 (no vulnerable packages)
+  - test `Get_Health_Anonymous_Returns200Healthy` (`HealthEndpointTests`, SQLite and SQL Server). Without `.AllowAnonymous()` it fails with 401, which I checked.
+- Result: `quotes-api:0.1.0`, 78.7 MB compressed / 267 MB on disk, user 1654 (`app`), port 8080, entrypoint `dotnet /app/QuotesApi.dll`. `docker run -p 8080:8080 -e Jwt__Key=<key> -e ConnectionStrings__Quotes="Data Source=/tmp/quotes.db"`: `/health` gives 200 `Healthy`, `GET /api/quotes` gives 200 `[]`, an anonymous `POST /api/quotes` gives 401. 232 tests green, coverage 100% line and 99% branch (gate 80%).
+- Learned: no Dockerfile is needed for a normal ASP.NET app. The SDK pulls the base image, adds the publish output as a layer and writes the config (entrypoint, port 8080 via `ASPNETCORE_HTTP_PORTS`, non-root user).
+- Learned: the RID must match the base image. Alpine is musl, so `--os linux-musl`. With `--os linux`, the SDK built the image on Alpine without any warning, and it crashed on start with `DllNotFoundException: e_sqlite3`, because the glibc native SQLite can't load on musl.
+- Learned: the SDK image runs as the non-root `app` user and `/app` is owned by root, so the default `Data Source=quotes.db` fails with `SQLite Error 14: unable to open database file`. A writable path (`/tmp`, or a volume) fixes it.
+- Learned: a container runs as Production, which means no user-secrets and no Development seeding. Required config comes from env vars, and `Jwt__Key` becomes `Jwt:Key`. `ValidateOnStart` makes a missing key crash the container immediately, which is better than failing on the first login.
+- Learned: `/health` with a DB check proves migrations ran and the database answers, not just that the process is up. It must be anonymous, because the fallback policy would 401 every probe.
+- What would break this:
+  - no `Jwt__Key`: the container exits on start. The error says "Set it with dotnet user-secrets", which is the wrong hint inside a container.
+  - an unwritable DB path: exits on start with SQLite Error 14
+  - a glibc build (`--os linux`) on Alpine: `e_sqlite3` doesn't load, and the SDK doesn't warn
+  - a new endpoint without `.AllowAnonymous()` falls under the fallback policy and returns 401
+  - `/tmp/quotes.db` lives in the container's writable layer, so `docker rm` loses all data. That needs a volume or SQL Server.
+  - Data Protection keys are also kept only in the container (warning in the logs), and nobody can log in because the seeder runs only in Development
+  - `-e Jwt__Key=...` is visible in `docker inspect`; in Azure it should be a Container Apps secret or Key Vault

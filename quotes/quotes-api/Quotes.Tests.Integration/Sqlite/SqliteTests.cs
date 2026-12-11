@@ -40,3 +40,9 @@ public sealed class SqliteTracingTests : TracingTests
 {
     protected override QuotesApiFactory CreateFactory() => new SqliteQuotesApiFactory();
 }
+
+[Trait("Db", "Sqlite")]
+public sealed class SqliteHealthEndpointTests : HealthEndpointTests
+{
+    protected override QuotesApiFactory CreateFactory() => new SqliteQuotesApiFactory();
+}

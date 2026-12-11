@@ -7,6 +7,14 @@
     <UserSecretsId>1bef280f-c8bc-4ad5-9457-ae98f29c1738</UserSecretsId>
   </PropertyGroup>
 
+  <!-- dotnet publish /t:PublishContainer builds the image from these; no Dockerfile. -->
+  <PropertyGroup Label="Container">
+    <!-- Exercise says ContainerImageName; the SDK marks it obsolete (CONTAINER003), so ContainerRepository. -->
+    <ContainerRepository>quotes-api</ContainerRepository>
+    <ContainerImageTag>0.1.0</ContainerImageTag>
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:10.0-alpine</ContainerBaseImage>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.5.2" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
@@ -21,6 +29,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.13" />
     <!-- Security pin: IdentityModel (via JwtBearer, SqlClient) pulls 10.0.2, which has GHSA-jhxf-6qff-p2jg (high). -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />

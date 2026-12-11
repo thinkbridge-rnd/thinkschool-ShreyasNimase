@@ -41,3 +41,9 @@ public sealed class SqlServerTracingTests(SqlServerContainerFixture db) : Tracin
 {
     protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
 }
+
+[Collection(SqlServerCollection.Name), Trait("Db", "SqlServer")]
+public sealed class SqlServerHealthEndpointTests(SqlServerContainerFixture db) : HealthEndpointTests
+{
+    protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
+}
