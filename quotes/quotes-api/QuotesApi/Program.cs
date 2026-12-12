@@ -35,7 +35,9 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
     await db.Database.MigrateAsync();
 
-    if (app.Environment.IsDevelopment())
+    // Seed when a seed user is configured (user-secrets locally, env vars in Azure), not by environment:
+    // Azure runs as Production. Tests run as "Testing" without user-secrets, so they never seed.
+    if (!string.IsNullOrWhiteSpace(app.Configuration["SeedUser:Email"]))
         await UserSeeder.SeedAsync(db, app.Configuration, app.Logger);
 }
 

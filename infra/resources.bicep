@@ -13,9 +13,8 @@ param principalId string
 @description('Principal type of user or app')
 param principalType string
 
-@secure()
-@description('Base64 HS256 signing key (Jwt:Key); comes from azd env JWT_KEY')
-param jwtKey string
+@description('Email of the login user seeded at startup; from azd env SEED_USER_EMAIL')
+param seedUserEmail string
 
 var abbrs = loadJsonContent('./abbreviations.json')
 var resourceToken = uniqueString(subscription().id, resourceGroup().id, location)
@@ -70,18 +69,108 @@ module quotesApiFetchLatestImage './modules/fetch-container-image.bicep' = {
   }
 }
 
+// Key Vault (RBAC): holds jwt-key and seed-user-password. Container Apps reads them with the app's identity.
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: '${abbrs.keyVaultVaults}${resourceToken}'
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    enableRbacAuthorization: true     // Azure roles, not access policies
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 7      // shortest; purge protection off so azd down --purge can clean up
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+// The app's identity may READ secrets (Key Vault Secrets User)
+resource kvSecretsUserApp 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, 'quotesApi', 'kv-secrets-user')
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalId: quotesApiIdentity.outputs.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// You may WRITE secrets (Key Vault Secrets Officer), for the one-time az keyvault secret set
+resource kvSecretsOfficerMe 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, principalId, 'kv-secrets-officer')
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
+    principalId: principalId
+    principalType: principalType
+  }
+}
+
+// Azure SQL: data outlives the container. Entra-only auth: no SQL passwords anywhere.
+resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
+  name: '${abbrs.sqlServers}${resourceToken}'
+  location: location
+  tags: tags
+  properties: {
+    minimalTlsVersion: '1.2'
+    publicNetworkAccess: 'Enabled'
+    administrators: {
+      administratorType: 'ActiveDirectory'
+      azureADOnlyAuthentication: true
+      login: 'quotes-sql-admin'
+      sid: principalId              // you (azd fills AZURE_PRINCIPAL_ID)
+      principalType: principalType  // 'User'
+      tenantId: subscription().tenantId
+    }
+  }
+}
+
+// 0.0.0.0-0.0.0.0 is Azure's special rule for "Allow Azure services": the Container App has no fixed IP
+resource sqlAllowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' = {
+  parent: sqlServer
+  name: 'AllowAzureServices'   // the 0.0.0.0 range is what means "Azure services"; the name is free
+  properties: {
+    startIpAddress: '0.0.0.0'
+    endIpAddress: '0.0.0.0'
+  }
+}
+
+resource sqlDb 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
+  parent: sqlServer
+  name: 'quotes'
+  location: location
+  tags: tags
+  sku: {
+    name: 'Basic'
+    tier: 'Basic'
+  }
+}
+
 module quotesApi 'br/public:avm/res/app/container-app:0.8.0' = {
   name: 'quotesApi'
+  dependsOn: [
+    kvSecretsUserApp   // the identity must be allowed to read the vault before the app fetches its secrets
+  ]
   params: {
     name: 'quotes-api'
     ingressTargetPort: 8080
     scaleMinReplicas: 1
     scaleMaxReplicas: 10
     secrets: {
+      // Key Vault references: Container Apps fetches the values with the app's identity; no value in Bicep
       secureList:  [
         {
           name: 'jwt-key'
-          value: jwtKey
+          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-key'
+          identity: quotesApiIdentity.outputs.resourceId
+        }
+        {
+          name: 'seed-user-password'
+          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/seed-user-password'
+          identity: quotesApiIdentity.outputs.resourceId
         }
       ]
     }
@@ -116,9 +205,22 @@ module quotesApi 'br/public:avm/res/app/container-app:0.8.0' = {
             secretRef: 'jwt-key'
           }
           {
-            // /app is root-owned and the app runs as non-root, so the DB lives in /tmp
+            // Picks SqlServerQuoteDbContext + the SQL Server migrations (InfrastructureExtensions)
+            name: 'Database__Provider'
+            value: 'SqlServer'
+          }
+          {
+            // Passwordless: SqlClient gets an Entra token for the user-assigned identity named by User Id
             name: 'ConnectionStrings__Quotes'
-            value: 'Data Source=/tmp/quotes.db'
+            value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${sqlDb.name};Authentication=Active Directory Managed Identity;User Id=${quotesApiIdentity.outputs.clientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=30'
+          }
+          {
+            name: 'SeedUser__Email'
+            value: seedUserEmail
+          }
+          {
+            name: 'SeedUser__Password'
+            secretRef: 'seed-user-password'
           }
         ]
       }
@@ -140,3 +242,8 @@ module quotesApi 'br/public:avm/res/app/container-app:0.8.0' = {
 }
 output AZURE_CONTAINER_REGISTRY_ENDPOINT string = containerRegistry.outputs.loginServer
 output AZURE_RESOURCE_QUOTES_API_ID string = quotesApi.outputs.resourceId
+output AZURE_SQL_SERVER_NAME string = sqlServer.name
+output AZURE_SQL_SERVER_FQDN string = sqlServer.properties.fullyQualifiedDomainName
+output AZURE_SQL_IDENTITY_NAME string = quotesApiIdentity.outputs.name
+output AZURE_KEY_VAULT_NAME string = keyVault.name
+output AZURE_KEY_VAULT_ENDPOINT string = keyVault.properties.vaultUri

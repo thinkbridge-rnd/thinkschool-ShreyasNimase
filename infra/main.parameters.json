@@ -17,8 +17,8 @@
       "principalType": {
         "value": "${AZURE_PRINCIPAL_TYPE}"
       },
-      "jwtKey": {
-        "value": "${JWT_KEY}"
+      "seedUserEmail": {
+        "value": "${SEED_USER_EMAIL}"
       }
     }
 }

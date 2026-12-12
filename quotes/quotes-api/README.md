@@ -28,13 +28,14 @@ dotnet user-secrets set "SeedUser:Password" "<choose one>"
 `Jwt:RefreshTokenLifetime` (`"7.00:00:00"`, days before the dot) are in `appsettings.json`.
 The app refuses to start if `Jwt:Key` is missing or shorter than 32 bytes, if a lifetime
 is not positive, or if the access lifetime is not shorter than the refresh lifetime.
-In Development, the seed user is created at startup if it does not exist (password
-stored as a BCrypt hash).
+The seed user is created at startup when `SeedUser:Email` is set (user-secrets locally,
+env vars in Azure), if it does not exist yet. The password is stored as a BCrypt hash.
+Tests run as `Testing` without user-secrets, so they never seed.
 
 **Where config comes from** (later wins): `appsettings.json` → `appsettings.{Environment}.json`
 → user-secrets (Development only) → environment variables. An env var uses `__` for `:`,
-e.g. `$env:Jwt__AccessTokenLifetime = "00:05:00"`. In Azure, `Jwt:Key` would be a Key Vault
-secret named `Jwt--Key`, loaded by the existing `KeyVault:Uri` provider.
+e.g. `$env:Jwt__AccessTokenLifetime = "00:05:00"`. In Azure, `Jwt:Key` and `SeedUser:Password`
+come from Key Vault as Container Apps Key Vault references (see [Deploy to Azure](#deploy-to-azure-azd--azure-sql)).
 
 **Live reload:** `Jwt:AccessTokenLifetime` and `Jwt:RefreshTokenLifetime` are re-read when
 `appsettings.json` changes, with no restart. Issuer, audience and key are read once at startup
@@ -84,6 +85,56 @@ docker rm -f quotes-api
 - The image is 78.7 MB compressed (267 MB on disk).
 
 `GET /health` runs an EF Core `DbContext` check (`AddDbContextCheck<QuoteDbContext>`), so `Healthy` means the database answers, not just that the process is up. It is `.AllowAnonymous()` because probes send no token, and the fallback policy would otherwise return 401.
+
+## Deploy to Azure (azd + Azure SQL)
+
+`azure.yaml` and `infra/` (Bicep) are at the repo root. The live app runs on Azure Container Apps
+(`thinkschool-env`) and stores its data in Azure SQL (Basic, database `quotes`) in `rg-quotes-api-dev`.
+Data survives restarts and redeploys, unlike the old `/tmp` SQLite.
+
+- **Passwordless:** the server allows Entra logins only. The app connects as its user-assigned managed
+  identity (`Authentication=Active Directory Managed Identity;User Id=<client id>`), and the person who
+  runs `azd` becomes the Entra admin. No SQL password exists anywhere.
+- **Config from Bicep:** `Database__Provider=SqlServer`, `ConnectionStrings__Quotes`, `SeedUser__Email`.
+- **Secrets from Key Vault:** `Jwt__Key` and `SeedUser__Password` are Container Apps secrets that are
+  **Key Vault references** (`keyVaultUrl` + `identity`) to `jwt-key` and `seed-user-password` in the
+  environment's vault (RBAC). The app identity has *Key Vault Secrets User*; the person running `azd`
+  has *Key Vault Secrets Officer*. No secret value passes through Bicep, azd or Git.
+- **Retries:** `EnableRetryOnFailure()` on the SQL Server provider absorbs Azure SQL's transient errors.
+
+First deploy, from the repo root:
+
+```powershell
+azd env set SEED_USER_EMAIL "admin@quotes.test"
+azd provision      # vault, SQL, firewall, env vars (see note below)
+
+# put the two secrets in the vault once, never printed (-o none)
+$kv = azd env get-value AZURE_KEY_VAULT_NAME
+az keyvault secret set --vault-name $kv --name jwt-key            --value '<base64, 32+ bytes>' -o none
+az keyvault secret set --vault-name $kv --name seed-user-password --value '<choose one>'        -o none
+```
+
+On a brand-new environment the first `azd provision` creates the vault before the secrets exist, so the
+Container App can't start yet: set the two secrets, then run `azd provision` again.
+
+Then, once, in the portal: SQL database `quotes` → Query editor → sign in with Entra (allow your IP if asked):
+
+```sql
+CREATE USER [<AZURE_SQL_IDENTITY_NAME>] FROM EXTERNAL PROVIDER;   -- azd env get-values
+ALTER ROLE db_owner ADD MEMBER [<AZURE_SQL_IDENTITY_NAME>];      -- migrations run at startup
+```
+
+```powershell
+azd deploy         # new image; startup migrates, then seeds the user
+```
+
+A database user for an identity can't come from Bicep: an Entra admin creates it with T-SQL.
+Remove your IP firewall rule afterwards and keep `AllowAzureServices`. Data is only visible through a
+query (Query editor), not on any portal overview page, and `DELETE /api/quotes/{id}` only sets
+`IsDeleted`, so deleted rows stay in the table.
+
+Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user created at startup (email from Bicep, password from Key Vault), the
+"Allow Azure services" rule instead of a private endpoint, a person instead of an Entra group as admin.
 
 ## Endpoints
 

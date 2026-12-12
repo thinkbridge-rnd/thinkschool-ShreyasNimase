@@ -492,3 +492,32 @@ Notes written after each stage.
   - retries multiply load on a struggling dependency (up to 4 calls per request)
   - jitter makes retry timings look random in logs, which hides patterns
   - removing the 10 s total timeout: a hung Entra call waits `HttpClient`'s 100 s
+
+## Day 5 Piece 7: Smoke-test the deployed API on Azure SQL
+
+- Added:
+  - `Program.cs`: `UserSeeder` runs when `SeedUser:Email` is set instead of only in Development. Azure runs as Production, and tests run as `Testing` without user-secrets, so they still don't seed. It never resets an existing user's password.
+  - `InfrastructureExtensions.cs`: `UseSqlServer(..., sql => sql.EnableRetryOnFailure())`. Safe because the code has no explicit transactions.
+  - `infra/resources.bicep`, Azure SQL: `Microsoft.Sql/servers` (TLS 1.2, Entra-only, me as admin via `principalId`), firewall rule `AllowAzureServices` (0.0.0.0–0.0.0.0), database `quotes` (Basic). Env vars `Database__Provider=SqlServer` and a passwordless `ConnectionStrings__Quotes` (`Authentication=Active Directory Managed Identity;User Id=<identity client id>`). Outputs `AZURE_SQL_SERVER_NAME`, `AZURE_SQL_SERVER_FQDN`, `AZURE_SQL_IDENTITY_NAME`.
+  - `infra/resources.bicep`, Key Vault: `kv-nf2jrcycpza5w` (RBAC, soft delete 7 days, no purge protection), *Key Vault Secrets User* for the app identity, *Key Vault Secrets Officer* for me. The Container Apps secrets `jwt-key` and `seed-user-password` are Key Vault references (`keyVaultUrl` + `identity`), with `dependsOn: [kvSecretsUserApp]`. `Jwt__Key` and `SeedUser__Password` read them with `secretRef`. Outputs `AZURE_KEY_VAULT_NAME`, `AZURE_KEY_VAULT_ENDPOINT`.
+  - `infra/main.bicep` + `main.parameters.json`: only `seedUserEmail` (from `${SEED_USER_EMAIL}`). No secret is a Bicep param or an azd env value.
+  - Once, by hand: `az keyvault secret set --vault-name kv-nf2jrcycpza5w --name jwt-key|seed-user-password --value … -o none`, and in Query editor `CREATE USER [id-quotesApi-nf2jrcycpza5w] FROM EXTERNAL PROVIDER; ALTER ROLE db_owner ADD MEMBER [...]`
+- Result: 235/235 tests green with Docker running (the 34 SQL Server tests use Testcontainers and fail without it), coverage 98.8% line / 90.1% branch (gate 80%), no vulnerable packages. Revision `quotes-api--azd-1797052720` logged `Seeded login user admin@quotes.test.` in Production. On the live URL: `/health` 200, then login, POST/GET quotes, collections create/add/get/remove, DELETE quote, refresh and logout all succeeded. After `az containerapp revision restart`, `GET /api/quotes` still returned the quote created before it (`id 2`), so data survives restarts; with `/tmp` SQLite it would have been `[]`. `azd provision --preview` shows both secrets as Key Vault references and asks for no secret values.
+- Learned: Azure SQL fixes persistence, not seeding. Migrations create empty tables, so a login user still has to be created once; after that it survives restarts.
+- Learned: with Entra-only auth, the app's identity needs a contained database user, created by an Entra admin with T-SQL. Bicep can make me the admin but can't create users inside the database. `sys.database_principals` shows it as `EXTERNAL_USER`.
+- Learned: azd's preflight flagged the rule name `AllowAllWindowsAzureIps` for the reserved word "WINDOWS". What means "Allow Azure services" is the 0.0.0.0 range, not the name, so I renamed it.
+- Learned: `azd provision` changes infra and env vars, and `azd deploy` ships a new image; the URL is the same for both. Between them, the old image ran against the new settings and failed until the database user existed.
+- Learned: the portal never shows table rows; data is only visible through Query editor. The firewall blocked my laptop again after I removed my IP rule, which is the trade-off. The query also showed the deleted Seneca quote with `IsDeleted = 1`: soft delete plus EF's `HasQueryFilter` hides it from the API, not from SQL.
+- Learned: order matters. The vault and roles go first, then the secret values, then the switch. If you switch first, the revision can't fetch its secrets and won't start. Bicep only infers the dependency on the vault (its URL is used), not on the role assignment, hence the explicit `dependsOn`.
+- Learned: `az keyvault secret set` prints the secret value by default; `-o none` stops it. A versionless `keyVaultUrl` makes Container Apps follow the latest version.
+- Learned: in Windows PowerShell 5.1, `Set-Content -Encoding utf8` writes a BOM, and azd refused the `.env` (`unexpected character "»"`). `[IO.File]::WriteAllLines(..., (New-Object Text.UTF8Encoding $false))` writes UTF-8 without one.
+- Dev shortcuts on purpose: migrations on startup, so the app is `db_owner` (production: a migration bundle in the pipeline and read/write roles only); a seed user created at startup (email from Bicep, password from Key Vault); "Allow Azure services" instead of a private endpoint; me as admin instead of an Entra group.
+- What would break this:
+  - the identity's database user missing or dropped: `Login failed` on start, `/health` unhealthy
+  - the `AllowAzureServices` rule removed: the app can't reach the server
+  - the Entra admin removed: nobody can manage database users
+  - more than one replica starting at once: both run `MigrateAsync` (`scaleMaxReplicas: 10`)
+  - `azd down` deletes the server and every quote with it
+  - DataProtection keys in the container: harmless for JWTs, but cookies or antiforgery would break on restart
+  - the app identity's *Secrets User* role removed, or a secret deleted: the next revision can't fetch it and won't start
+  - `azd down` without `--purge`: the vault stays soft-deleted for 7 days and blocks the same name on the next `azd up`
