@@ -18,8 +18,8 @@ param principalId string
 @description('Principal type of user or app')
 param principalType string
 
-@secure()
-param jwtKey string
+@description('Email of the login user seeded at startup')
+param seedUserEmail string
 
 // Tags that should be applied to all resources.
 // 
@@ -46,8 +46,13 @@ module resources 'resources.bicep' = {
     principalId: principalId
     principalType: principalType
     quotesApiExists: quotesApiExists
-    jwtKey: jwtKey
+    seedUserEmail: seedUserEmail
   }
 }
 output AZURE_CONTAINER_REGISTRY_ENDPOINT string = resources.outputs.AZURE_CONTAINER_REGISTRY_ENDPOINT
 output AZURE_RESOURCE_QUOTES_API_ID string = resources.outputs.AZURE_RESOURCE_QUOTES_API_ID
+output AZURE_SQL_SERVER_NAME string = resources.outputs.AZURE_SQL_SERVER_NAME
+output AZURE_SQL_SERVER_FQDN string = resources.outputs.AZURE_SQL_SERVER_FQDN
+output AZURE_SQL_IDENTITY_NAME string = resources.outputs.AZURE_SQL_IDENTITY_NAME
+output AZURE_KEY_VAULT_NAME string = resources.outputs.AZURE_KEY_VAULT_NAME
+output AZURE_KEY_VAULT_ENDPOINT string = resources.outputs.AZURE_KEY_VAULT_ENDPOINT

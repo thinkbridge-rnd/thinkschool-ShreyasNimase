@@ -21,8 +21,9 @@ public static class InfrastructureExtensions
                     "Database:Provider is SqlServer but ConnectionStrings:Quotes is not set.");
 
             // Resolved as QuoteDbContext everywhere; the subclass carries the SQL Server migrations.
+            // EnableRetryOnFailure: Azure SQL drops connections briefly on failover/throttling; EF retries those.
             services.AddDbContext<QuoteDbContext, SqlServerQuoteDbContext>(
-                options => options.UseSqlServer(sqlServerConnectionString));
+                options => options.UseSqlServer(sqlServerConnectionString, sql => sql.EnableRetryOnFailure()));
         }
         else if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
         {
