@@ -492,3 +492,8 @@ node_modules/
 
 login.json
 .azure
+
+# Coverage output
+coverage/
+coverage-report/
+TestResults/

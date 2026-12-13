@@ -12,9 +12,6 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: quotes/quotes-api
     steps:
       - uses: actions/checkout@v4
 
@@ -42,14 +39,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: quotes/quotes-api/**/TestResults/*.trx
+          path: tests/**/TestResults/*.trx
 
       - name: Upload coverage
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: coverage
-          path: quotes/quotes-api/coverage-report
+          path: coverage-report
 
       - name: Enforce coverage >= 80%
         run: |

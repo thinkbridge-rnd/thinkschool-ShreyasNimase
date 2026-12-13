@@ -5,7 +5,7 @@ metadata:
     template: azd-init@1.40.2
 services:
     quotes-api:
-        project: ./quotes/quotes-api/QuotesApi
+        project: ./src/QuotesApi
         host: containerapp
         language: dotnet
 resources:
