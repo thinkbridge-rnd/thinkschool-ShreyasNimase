@@ -6,7 +6,8 @@
         <Configuration>
           <Format>cobertura</Format>
           <Include>[QuotesApi]*</Include>
-          <ExcludeByFile>**/Migrations/**/*.cs</ExcludeByFile>
+          <!-- Migrations are generated; Program.cs is wiring that the integration tests start for real. -->
+          <ExcludeByFile>**/Migrations/**/*.cs,**/Program.cs</ExcludeByFile>
           <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
         </Configuration>
       </DataCollector>
