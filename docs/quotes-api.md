@@ -14,7 +14,7 @@ and SQLite.
 ## Authentication setup (one time)
 
 The API issues its own JWTs (HS256). The signing key and the seed user live in
-user-secrets, never in the repo. From `QuotesApi/`:
+user-secrets, never in the repo. From `src/QuotesApi/`:
 
 ```powershell
 dotnet user-secrets init
@@ -49,7 +49,7 @@ keys are downloaded at runtime. The app refuses to start if either is not a GUID
 ## Run it
 
 ```
-cd QuotesApi
+cd src/QuotesApi
 dotnet run
 ```
 
@@ -72,7 +72,7 @@ The .NET SDK builds the image itself (`/t:PublishContainer`), so there is no Doc
 
 ```powershell
 # from the repo root, Docker running
-dotnet publish quotes/quotes-api/QuotesApi --os linux-musl --arch x64 /t:PublishContainer
+dotnet publish src/QuotesApi --os linux-musl --arch x64 /t:PublishContainer
 $key = [Convert]::ToBase64String([byte[]](1..32 | ForEach-Object { Get-Random -Maximum 256 }))   # throwaway
 docker run -d --name quotes-api -p 8080:8080 -e "Jwt__Key=$key" -e "ConnectionStrings__Quotes=Data Source=/tmp/quotes.db" quotes-api:0.1.0
 curl.exe -i http://localhost:8080/health      # 200 Healthy
@@ -373,9 +373,10 @@ projects on every push and on pull requests to `main`, with no secrets
 ### Example
 
 ```powershell
-# login.json = {"email":"...","password":"..."}  (git-ignored)
+# Ready-made requests live in requests/*.http (VS Code REST Client or Visual Studio). Or by hand:
+# login.json = {"email":"...","password":"..."}  (git-ignored, keep it out of the repo)
 $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/login -ContentType "application/json" -InFile login.json).access_token
-curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "@good.json"
+curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"author":"Grace Hopper","text":"The most dangerous phrase in the language is: we''ve always done it this way."}'
 ```
 
 ## Logging
@@ -417,10 +418,10 @@ Spans go to an OTLP exporter only when `OpenTelemetry:OtlpEndpoint` is set. `app
 Run the standalone Aspire dashboard locally (Docker), then the API, then open the UI:
 
 ```
-docker compose -f docker-compose.otel.yml up -d    # aspire-dashboard:13.6.5: UI 18888, OTLP host 4317 -> 18889 (gRPC), 4318 -> 18890 (HTTP)
-dotnet run --project QuotesApi                      # Development
+docker compose -f ops/docker-compose.otel.yml up -d    # aspire-dashboard:13.6.5: UI 18888, OTLP host 4317 -> 18889 (gRPC), 4318 -> 18890 (HTTP)
+dotnet run --project src/QuotesApi                  # Development
 # open http://localhost:18888, Traces, resource quotes-api
-docker compose -f docker-compose.otel.yml down     # when done
+docker compose -f ops/docker-compose.otel.yml down     # when done
 ```
 
 The compose file maps host port 4317 to the dashboard's OTLP port 18889, so the app's endpoint stays the standard `localhost:4317`. `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` skips the login token: fine on a dev machine, never on a shared one. The dashboard keeps telemetry in memory only, so restarting it clears every trace.
@@ -439,8 +440,8 @@ The same OpenTelemetry pipeline also exports traces, metrics and logs to Azure A
 Local setup (one time, after `az login`). You need the *Key Vault Secrets Officer* (or *Secrets User*) role on the vault:
 
 ```
-dotnet user-secrets set "KeyVault:Uri" "https://kv-quotes-sn01.vault.azure.net/" --project QuotesApi
-dotnet run --project QuotesApi      # data shows in App Insights > Logs after 2-5 min (a new resource can take longer)
+dotnet user-secrets set "KeyVault:Uri" "https://kv-quotes-sn01.vault.azure.net/" --project src/QuotesApi
+dotnet run --project src/QuotesApi  # data shows in App Insights > Logs after 2-5 min (a new resource can take longer)
 ```
 
 Resources (resource group `rg-quotes-dev`, centralindia): `log-quotes-sn01` (Log Analytics), `appi-quotes-sn01` (App Insights, workspace-based), `kv-quotes-sn01` (Key Vault, RBAC), action group `ag-quotes-sn01` (email) and alert `quotes-slow-post`.
@@ -501,24 +502,24 @@ Strategies, outermost first (Polly runs the first one added as the outermost):
 
 ## Tests
 
-Four test projects, from fast unit tests to slower integration tests (the testing pyramid):
+Four test projects, from fast to slow (the testing pyramid). The honest split by test count is in [`testing-strategy.md`](testing-strategy.md).
 
-| Project                  | Kind        | What it tests                                                       | Tools                                  |
-| ------------------------ | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
-| `Quotes.Tests.Unit`      | Unit        | One class at a time: domain factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
-| `QuotesApi.Tests.Domain` | Unit        | `Collection` and `Quote` rules                                      | xUnit, FluentAssertions                |
-| `QuotesApi.Tests`        | Integration | The real app over HTTP: auth, policies, refresh, cancellation       | xUnit, `WebApplicationFactory`         |
-| `Quotes.Tests.Integration` | Integration | Every endpoint over HTTP (success and failure paths, 401 vs 403, ProblemDetails bodies), migrations, test isolation, tracing spans, `/health`. The same 34 tests run on SQLite and on real SQL Server 2022 | xUnit, FluentAssertions, `QuotesApiFactory`, SQLite `:memory:`, Testcontainers (`mssql/server:2022`) |
+| Project                    | Kind        | What it tests                                                       | Tools                                  |
+| -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
+| `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
+| `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
 ```
-dotnet test QuotesApi.slnx                                                 # everything (235 tests): needs Docker running
-dotnet test Quotes.Tests.Unit --logger "console;verbosity=normal"
-dotnet test Quotes.Tests.Unit --filter ResilienceExtensionsTests --logger "console;verbosity=detailed"   # shows the retry log lines
-dotnet test QuotesApi.Tests.Domain
-dotnet test QuotesApi.Tests
-dotnet test Quotes.Tests.Integration --logger "console;verbosity=normal"   # all 68: needs Docker running
-dotnet test Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only (34), no Docker
-dotnet test Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only (34)
+dotnet test QuotesApi.slnx --filter "Category!=E2E"                        # what CI runs (Docker running for the SQL Server tests)
+dotnet test tests/Quotes.Tests.Domain
+dotnet test tests/Quotes.Tests.Unit --logger "console;verbosity=normal"
+dotnet test tests/Quotes.Tests.Unit --filter ResilienceExtensionsTests --logger "console;verbosity=detailed"   # shows the retry log lines
+dotnet test tests/Quotes.Tests.Integration --logger "console;verbosity=normal"   # needs Docker running
+dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only, no Docker
+dotnet test tests/Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only
+$env:QUOTES_E2E_BASE_URL = "https://<your-api>"; dotnet test tests/Quotes.Tests.E2E   # smoke against a deployed API
 ```
 
 The SQL Server tests need Docker (Docker Desktop on Windows). The first run pulls
@@ -530,7 +531,7 @@ Conventions in `Quotes.Tests.Unit`:
 - Names follow `Method_StateUnderTest_ExpectedBehavior`, e.g. `RotateAsync_ReusedRotatedToken_RevokesWholeFamily`.
 - Every test has `// Arrange`, `// Act` and `// Assert` sections and builds everything it needs itself, with no constructor setup and no shared fields.
 - `[Theory]` + `[InlineData]` for the same rule with several inputs.
-- Time comes from `TestDoubles/FakeClock` (settable `UtcNow`). `ITokenService` is an NSubstitute stub. `RefreshTokenService` tests each get their own SQLite in-memory database.
+- Time comes from the shared `tests/Shared/FakeClock.cs` (settable `UtcNow`, linked into Unit and Integration). `ITokenService` is an NSubstitute stub. `RefreshTokenService` tests each get their own SQLite in-memory database.
 - HTTP resilience: `TestDoubles/SequenceHandler` replaces the network under the real pipeline (`ConfigurePrimaryHttpMessageHandler`) and returns status codes in order. `TestDoubles/TestOutputLoggerProvider` records log lines for asserts and echoes them to the test output. `RetryBaseDelay` is shrunk to 10 ms, so retries take milliseconds.
 
 How `Quotes.Tests.Integration` works:
@@ -549,30 +550,34 @@ How `Quotes.Tests.Integration` works:
 dotnet ef migrations add <Name> --context QuoteDbContext
 dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir Migrations/SqlServer
 ```
+- Older auth/policy tests (`Auth/`, `Behavior/`) use `Infrastructure/TestAuth.cs` (own SQLite file per test) instead of `QuotesApiFactory`: same isolation, different helper. Merging the two is a later cleanup.
 - Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)` (pass scopes to get a read-only token, for example), and `LoginAsync`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs one job, `build-and-test`, on every push and on pull requests to `main`:
 
-1. restore, `build --no-restore`, then `test --no-build` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`, EF `Migrations/` excluded)
-2. ReportGenerator merges the four `coverage.cobertura.xml` files into `coverage-report/`
+1. restore, `build --no-restore`, then `test --no-build --filter "Category!=E2E"` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`; `Migrations/` and `Program.cs` excluded)
+2. ReportGenerator merges the `coverage.cobertura.xml` files into `coverage-report/`
 3. the `test-results` (TRX) and `coverage` (HTML) artifacts are uploaded, even when tests fail
-4. the job fails if line coverage is below 80% (currently 98.8%)
+4. the job fails if overall line coverage is below 80%
+5. the job fails if line coverage of `QuotesApi.Auth.*` is below 80%
 
-`main` requires the `build-and-test` check, so a PR with red CI can't merge. To run the same thing locally (Docker running):
+`.github/workflows/day1-orders-ci.yml` only runs when the Day 1 Orders exercise changes. Real numbers from the last local run: [`testing-strategy.md`](testing-strategy.md). To run the same thing locally (Docker running):
 
 ```
-dotnet test QuotesApi.slnx --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
-reportgenerator -reports:"**/TestResults/**/coverage.cobertura.xml" -targetdir:coverage-report -reporttypes:"JsonSummary;HtmlInline"
+dotnet test QuotesApi.slnx --filter "Category!=E2E" --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
+reportgenerator -reports:"tests/**/TestResults/**/coverage.cobertura.xml" -targetdir:coverage-report -reporttypes:"JsonSummary;HtmlInline"
 ```
 
 `reportgenerator` is a global tool: `dotnet tool install --global dotnet-reportgenerator-globaltool`. Open `coverage-report/index.html`.
 
 ## Project structure
 
+The app, under `src/QuotesApi/`; tests under `tests/`. The repo-level map is in the root [`README.md`](../README.md).
+
 ```
-QuotesApi/
+src/QuotesApi/
 ├── Program.cs                         # startup: registers services, migrates, maps endpoints + /health
 ├── QuotesApi.csproj                   # packages + container image settings (PublishContainer)
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
@@ -606,33 +611,21 @@ QuotesApi/
 ├── Endpoints/QuoteEndpoints.cs        # quote CRUD; GETs public, POST/DELETE use the policies
 ├── Endpoints/CollectionEndpoints.cs   # collections; owner from the token, every endpoint names a policy
 ├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, fallback + authorization policies
-QuotesApi.Tests/
-├── EntraAuthTests.cs                  # Entra path offline: 201, forged issuer, wrong aud, junk token, scp checks
-├── AuthorizationTests.cs              # 403 when a policy fails: missing scope, someone else's quote
-├── CollectionAuthorizationTests.cs    # 401/403/2xx for collections, owner from token, 404 not 403
-├── EndpointPolicyGuardTests.cs        # every mutating endpoint names a policy or is explicitly public
-Quotes.Tests.Unit/
-├── TestDoubles/FakeClock.cs           # IClock with a settable UtcNow
-├── TestDoubles/SequenceHandler.cs     # fake network: status codes in order, counts calls
-├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
-├── Extensions/ResilienceExtensionsTests.cs # forced 503s: retries, give-up, Entra Backchannel wiring
-├── Models/                            # QuoteTests, UserTests, RefreshTokenTests
-├── Auth/                              # JwtOptions(Validator)Tests, EntraOptionsValidatorTests,
-│                                      # TokenServiceTests, RefreshTokenServiceTests
-Quotes.Tests.Integration/
-├── Infrastructure/QuotesApiFactory.cs # abstract WebApplicationFactory: fake IClock, test JWT key, helpers
-├── Infrastructure/SqliteQuotesApiFactory.cs    # in-memory SQLite database per factory
-├── Infrastructure/SqlServerQuotesApiFactory.cs # quotes_<guid> database on the container, dropped on dispose
-├── Infrastructure/SqlServerContainerFixture.cs # Testcontainers SQL Server 2022, one per run (collection fixture)
-├── Infrastructure/FakeClock.cs        # IClock with a settable UtcNow
-├── Infrastructure/MigrationsTests.cs  # every migration applied, none pending
-├── QuotesEndpointsTests.cs            # list, paging 400, 404, POST 401/201/400/403, DELETE 204/403
-├── AuthEndpointsTests.cs              # login 200/401/400, refresh -> logout -> refresh 401
-├── CollectionsEndpointsTests.cs       # add existing/missing quote 200/404, another user's edit 403
-├── IsolationTests.cs                  # two tests each expect exactly one quote: no shared database
-├── TracingTests.cs                    # in-memory exporter: server -> EF spans, rotate span tags, traceparent, OTLP on/off
-├── HealthEndpointTests.cs             # anonymous GET /health -> 200 Healthy (guards .AllowAnonymous())
-├── Sqlite/SqliteTests.cs              # runs the 7 abstract classes on SQLite    [Trait Db=Sqlite]
-├── SqlServer/SqlServerTests.cs        # runs the 7 abstract classes on SQL Server [Trait Db=SqlServer]
-docker-compose.otel.yml                # local Aspire dashboard (UI 18888, OTLP 4317/4318)
+tests/
+├── Shared/FakeClock.cs                # the one FakeClock (IClock, settable UtcNow), linked into Unit + Integration
+├── Quotes.Tests.Domain/               # Collection and Quote rules: no database, no fixtures
+├── Quotes.Tests.Unit/
+│   ├── TestDoubles/SequenceHandler.cs # fake network: status codes in order, counts calls
+│   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
+│   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
+│   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
+│   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
+├── Quotes.Tests.Integration/
+│   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, migrations test
+│   ├── Auth/                          # Entra path, 401/403, policies, refresh-token endpoints, EndpointPolicyGuardTests
+│   ├── Behavior/                      # cancellation, clock-stamped data
+│   ├── QuotesEndpointsTests.cs, AuthEndpointsTests.cs, CollectionsEndpointsTests.cs, IsolationTests.cs, TracingTests.cs, HealthEndpointTests.cs
+│   └── Sqlite/, SqlServer/            # run the abstract endpoint test classes on each database [Trait Db=...]
+└── Quotes.Tests.E2E/                  # read-only smoke tests against QUOTES_E2E_BASE_URL (skipped when unset)
+ops/docker-compose.otel.yml            # local Aspire dashboard (UI 18888, OTLP 4317/4318)
 ```

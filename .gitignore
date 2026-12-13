@@ -497,3 +497,7 @@ login.json
 coverage/
 coverage-report/
 TestResults/
+
+# Private values for the .http request files (tokens, passwords)
+http-client.private.env.json
+rest-client.env.json

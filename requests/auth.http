@@ -1,0 +1,64 @@
+# Auth requests. Works with the VS Code "REST Client" extension or Visual Studio's .http support.
+#
+# Set the variables once, then click "Send Request" above a request.
+# Never put a real password in this file: it is committed. Keep it in a private
+# http-client.private.env.json (ignored by git) or type it in before sending.
+
+@host = http://localhost:5011
+# @host = https://<your-deployed-api>
+@email = admin@quotes.local
+@password = <the SeedUser:Password from your user-secrets>
+
+### Login: returns access_token (15 min), refresh_token (7 days), expires_in (seconds)
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+###
+@accessToken = {{login.response.body.$.access_token}}
+@refreshToken = {{login.response.body.$.refresh_token}}
+
+### Refresh: single use. The old refresh token stops working; a new pair comes back.
+# @name refresh
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Refresh again with the SAME (now replaced) token: 401, and the whole token family is revoked.
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Logout: revokes the refresh token chain
+POST {{host}}/api/auth/logout
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Bad login (wrong password): 401
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "definitely-wrong"
+}
+
+### Missing refresh token: 400
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{}

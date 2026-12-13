@@ -1,0 +1,41 @@
+# Collection requests. All of them need a token (run the login in auth.http first).
+# A collection belongs to the user in the token; other users get 403.
+
+@host = http://localhost:5011
+@accessToken = <paste the access_token from auth.http>
+
+### Create a collection (name 3 to 80 characters). Needs quotes.write. 201.
+# @name createCollection
+POST {{host}}/api/collections
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "My favourites" }
+
+###
+@collectionId = {{createCollection.response.body.$.id}}
+
+### Name too short: 400 (a domain rule, returned as ProblemDetails)
+POST {{host}}/api/collections
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "ab" }
+
+### Read your collection, with its quotes
+GET {{host}}/api/collections/{{collectionId}}
+Authorization: Bearer {{accessToken}}
+
+### Add a quote to it: 200 with the collection. A missing quote is 404; adding the same quote twice, or a 51st item, is 400.
+POST {{host}}/api/collections/{{collectionId}}/items
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "quoteId": 1 }
+
+### Remove a quote from it: 204. Removing one that is not in the collection is 400.
+DELETE {{host}}/api/collections/{{collectionId}}/items/1
+Authorization: Bearer {{accessToken}}
+
+### No token: 401
+GET {{host}}/api/collections/1
