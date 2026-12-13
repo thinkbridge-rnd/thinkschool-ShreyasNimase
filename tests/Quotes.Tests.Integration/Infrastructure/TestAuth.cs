@@ -11,7 +11,7 @@ using QuotesApi.Data;
 using QuotesApi.Models;
 using QuotesApi.Time;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Infrastructure;
 
 public static class TestAuth
 {

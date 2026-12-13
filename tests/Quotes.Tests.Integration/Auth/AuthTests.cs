@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using QuotesApi.Dtos;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 public class AuthTests
 {

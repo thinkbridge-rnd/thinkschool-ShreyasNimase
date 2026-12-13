@@ -1,8 +1,8 @@
-using FluentAssertions;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests.Domain;
+namespace Quotes.Tests.Domain;
 
+// Pure aggregate rules: no database, no fixtures. See QuoteRulesTests for why plain xunit asserts.
 public class CollectionTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
@@ -15,17 +15,25 @@ public class CollectionTests
     [InlineData(null)]
     public void Empty_name_throws(string? name)
     {
-        Action act = () => new Collection(name, "owner-1");
+        Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
+    }
 
-        act.Should().Throw<DomainException>();
+    [Theory]
+    [InlineData("ab")]
+    [InlineData("  ab  ")]   // trimmed first: 2 real characters
+    public void Name_shorter_than_3_chars_throws(string name)
+    {
+        var ex = Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
+
+        Assert.Contains("3", ex.Message);
     }
 
     [Fact]
     public void Name_longer_than_80_chars_throws()
     {
-        Action act = () => new Collection(new string('a', 81), "owner-1");
+        var ex = Assert.Throws<DomainException>(() => new Collection(new string('a', 81), "owner-1"));
 
-        act.Should().Throw<DomainException>().WithMessage("*80*");
+        Assert.Contains("80", ex.Message);
     }
 
     [Theory]
@@ -38,10 +46,10 @@ public class CollectionTests
         const string name = "My favourites";
 
         // Act
-        Action act = () => new Collection(name, ownerId);
+        var ex = Assert.Throws<DomainException>(() => new Collection(name, ownerId));
 
         // Assert
-        act.Should().Throw<DomainException>().WithMessage("OwnerId is required.");
+        Assert.Equal("OwnerId is required.", ex.Message);
     }
 
     [Fact]
@@ -50,9 +58,7 @@ public class CollectionTests
         var collection = NewCollection();
         for (var id = 1; id <= 50; id++) collection.AddItem(id, Now);
 
-        Action act = () => collection.AddItem(51, Now);
-
-        act.Should().Throw<DomainException>();
+        Assert.Throws<DomainException>(() => collection.AddItem(51, Now));
     }
 
     [Fact]
@@ -61,9 +67,7 @@ public class CollectionTests
         var collection = NewCollection();
         collection.AddItem(1, Now);
 
-        Action act = () => collection.AddItem(1, Now);
-
-        act.Should().Throw<DomainException>();
+        Assert.Throws<DomainException>(() => collection.AddItem(1, Now));
     }
 
     [Fact]
@@ -71,9 +75,7 @@ public class CollectionTests
     {
         var collection = NewCollection();
 
-        Action act = () => collection.RemoveItem(99);
-
-        act.Should().Throw<DomainException>();
+        Assert.Throws<DomainException>(() => collection.RemoveItem(99));
     }
 
     [Fact]
@@ -84,6 +86,6 @@ public class CollectionTests
 
         collection.RemoveItem(1);
 
-        collection.Items.Should().BeEmpty();
+        Assert.Empty(collection.Items);
     }
 }

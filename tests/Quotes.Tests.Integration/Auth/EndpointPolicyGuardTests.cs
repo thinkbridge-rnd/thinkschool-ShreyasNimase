@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 // "Policies on every mutating endpoint", checked by a test instead of by memory.
 // The fallback policy already makes a forgotten endpoint safe at runtime (401); this test makes

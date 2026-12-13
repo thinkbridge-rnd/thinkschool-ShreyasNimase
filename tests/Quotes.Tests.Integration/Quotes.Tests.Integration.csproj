@@ -17,11 +17,14 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Quotes.Tests.Shared" />
+    <Using Include="Quotes.Tests.Integration.Infrastructure" />
     <Using Include="FluentAssertions" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\QuotesApi\QuotesApi.csproj" />
+    <Compile Include="..\Shared\FakeClock.cs" Link="Shared\FakeClock.cs" />
   </ItemGroup>
 
 </Project>

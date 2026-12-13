@@ -12,7 +12,7 @@ using QuotesApi.Endpoints;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Behavior;
 
 // Gate: signals "the request is inside the repository", then waits until the token is cancelled.
 public sealed class BlockingCollectionRepository(ICollectionRepository inner, TaskCompletionSource started)

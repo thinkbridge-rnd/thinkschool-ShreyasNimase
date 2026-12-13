@@ -8,7 +8,7 @@ using QuotesApi.Dtos;
 using QuotesApi.Endpoints;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 // Same idea as AuthorizationTests, for /api/collections:
 // no token -> 401, wrong scope or not the owner -> 403, owner with quotes.write -> 2xx.

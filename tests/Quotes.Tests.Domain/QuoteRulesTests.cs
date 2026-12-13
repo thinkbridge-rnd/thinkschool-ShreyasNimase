@@ -1,9 +1,10 @@
-using FluentAssertions;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests.Domain;
+namespace Quotes.Tests.Domain;
 
-public class QuoteTests
+// Pure domain rules: no database, no fixtures, no mocks, plain xunit asserts (nothing to start up,
+// so the whole project runs in milliseconds).
+public class QuoteRulesTests
 {
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private const string Owner = "user-1";
@@ -18,8 +19,8 @@ public class QuoteTests
     {
         var result = Quote.Create("Ada", text, Now, Owner);
 
-        result.Quote.Should().BeNull();
-        result.Error.Should().Contain("Text");
+        Assert.Null(result.Quote);
+        Assert.Contains("Text", result.Error);
     }
 
     [Fact]
@@ -27,8 +28,8 @@ public class QuoteTests
     {
         var result = Quote.Create("Ada", new string('a', 1001), Now, Owner);
 
-        result.Quote.Should().BeNull();
-        result.Error.Should().Contain("1000");
+        Assert.Null(result.Quote);
+        Assert.Contains("1000", result.Error);
     }
 
     [Fact]
@@ -36,8 +37,8 @@ public class QuoteTests
     {
         var result = Quote.Create("Ada", new string('a', 1000), Now, Owner);
 
-        result.Error.Should().BeNull();
-        result.Quote!.Text.Should().HaveLength(1000);
+        Assert.Null(result.Error);
+        Assert.Equal(1000, result.Quote!.Text.Length);
     }
 
     [Theory]
@@ -48,8 +49,8 @@ public class QuoteTests
     {
         var result = Quote.Create(author, "Hello", Now, Owner);
 
-        result.Quote.Should().BeNull();
-        result.Error.Should().Contain("Author");
+        Assert.Null(result.Quote);
+        Assert.Contains("Author", result.Error);
     }
 
     [Fact]
@@ -57,8 +58,8 @@ public class QuoteTests
     {
         var result = Quote.Create(new string('a', 201), "Hello", Now, Owner);
 
-        result.Quote.Should().BeNull();
-        result.Error.Should().Contain("200");
+        Assert.Null(result.Quote);
+        Assert.Contains("200", result.Error);
     }
 
     [Fact]
@@ -67,8 +68,8 @@ public class QuoteTests
         // The old validator capped Author at 100, so this would have been rejected.
         var result = Quote.Create(new string('a', 200), "Hello", Now, Owner);
 
-        result.Error.Should().BeNull();
-        result.Quote!.Author.Should().HaveLength(200);
+        Assert.Null(result.Error);
+        Assert.Equal(200, result.Quote!.Author.Length);
     }
 
     [Fact]
@@ -76,11 +77,11 @@ public class QuoteTests
     {
         var result = Quote.Create("  Ada  ", "  Hello  ", Now, Owner);
 
-        result.Quote!.Author.Should().Be("Ada");
-        result.Quote.Text.Should().Be("Hello");
-        result.Quote.CreatedAtUtc.Should().Be(Now);
-        result.Quote.OwnerId.Should().Be(Owner);
-        result.Quote.IsDeleted.Should().BeFalse();
+        Assert.Equal("Ada", result.Quote!.Author);
+        Assert.Equal("Hello", result.Quote.Text);
+        Assert.Equal(Now, result.Quote.CreatedAtUtc);
+        Assert.Equal(Owner, result.Quote.OwnerId);
+        Assert.False(result.Quote.IsDeleted);
     }
 
     [Theory]
@@ -91,8 +92,8 @@ public class QuoteTests
     {
         var result = Quote.Create("Ada", "Hello", Now, ownerId);
 
-        result.Quote.Should().BeNull();
-        result.Error.Should().Contain("OwnerId");
+        Assert.Null(result.Quote);
+        Assert.Contains("OwnerId", result.Error);
     }
 
     [Fact]
@@ -102,7 +103,7 @@ public class QuoteTests
 
         quote.Delete();
 
-        quote.IsDeleted.Should().BeTrue();
+        Assert.True(quote.IsDeleted);
     }
 
     [Fact]
@@ -111,8 +112,6 @@ public class QuoteTests
         var quote = NewQuote();
         quote.Delete();
 
-        Action act = () => quote.Delete();
-
-        act.Should().Throw<DomainException>();
+        Assert.Throws<DomainException>(() => quote.Delete());
     }
 }

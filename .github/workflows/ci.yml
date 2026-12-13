@@ -26,7 +26,7 @@ jobs:
         run: dotnet build QuotesApi.slnx --no-restore
 
       - name: Test
-        run: dotnet test QuotesApi.slnx --no-build --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
+        run: dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E" --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
 
       - name: Merge coverage
         if: ${{ !cancelled() }}

@@ -8,12 +8,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using QuotesApi.Dtos;
 using QuotesApi.Time;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Behavior;
 
-public sealed class FakeClock(DateTimeOffset now) : IClock
-{
-    public DateTimeOffset UtcNow { get; } = now;
-}
 
 public class ClockTests
 {

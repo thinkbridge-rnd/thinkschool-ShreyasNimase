@@ -14,7 +14,7 @@ using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Auth;
 using QuotesApi.Dtos;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 public class EntraAuthTests
 {

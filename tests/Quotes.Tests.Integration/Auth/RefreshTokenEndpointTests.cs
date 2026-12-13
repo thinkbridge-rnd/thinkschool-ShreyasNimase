@@ -10,7 +10,7 @@ using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Time;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 // A clock the test can move forward. FakeClock is read-only, so it can't simulate "8 days later".
 public sealed class MutableClock(DateTimeOffset now) : IClock
@@ -18,7 +18,7 @@ public sealed class MutableClock(DateTimeOffset now) : IClock
     public DateTimeOffset UtcNow { get; set; } = now;
 }
 
-public class RefreshTokenTests
+public class RefreshTokenEndpointTests
 {
     private const string Email = "ada@test.local";
     private const string Password = "right-pw";

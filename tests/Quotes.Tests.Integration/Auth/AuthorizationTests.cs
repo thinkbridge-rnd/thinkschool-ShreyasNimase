@@ -6,7 +6,7 @@ using QuotesApi.Auth;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 
-namespace QuotesApi.Tests;
+namespace Quotes.Tests.Integration.Auth;
 
 // Authorization = "can they?". Every token here is VALID, so authentication always passes;
 // what changes is whether the policy lets the request through (2xx) or not (403).
