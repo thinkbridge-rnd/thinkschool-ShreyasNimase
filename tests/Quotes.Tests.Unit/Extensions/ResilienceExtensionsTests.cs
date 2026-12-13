@@ -61,6 +61,28 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         RetryWarnings(logs).Should().HaveCount(3);
     }
 
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    public async Task EntraBackchannel_UnsafeMethodFails_IsNotRetried(string method)
+    {
+        // Arrange: a retried POST could create the thing twice, so only idempotent calls may be retried.
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable);
+        var logs = new TestOutputLoggerProvider(output);
+        using var sp = BuildServices(handler, logs).BuildServiceProvider();
+        var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
+
+        // Act
+        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), MetadataUrl));
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        handler.Calls.Should().Be(1);
+        RetryWarnings(logs).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task EntraBearer_UsesResilientBackchannel()
     {

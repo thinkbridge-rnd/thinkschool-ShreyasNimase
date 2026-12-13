@@ -53,3 +53,12 @@ jobs:
           LINE=$(jq '.summary.linecoverage' coverage-report/Summary.json)
           echo "Line coverage: ${LINE}%"
           awk -v c="$LINE" 'BEGIN { exit !(c >= 80) }' || { echo "::error::Line coverage ${LINE}% is below 80%"; exit 1; }
+
+      # Auth is security code, so it gets its own gate: a high overall number must not hide a thin Auth.
+      - name: Enforce Auth coverage >= 80%
+        run: |
+          AUTH=$(jq '[.coverage.assemblies[].classesinassembly[] | select(.name | startswith("QuotesApi.Auth."))]
+                     | if length == 0 then "none" else ((map(.coveredlines) | add) * 100 / (map(.coverablelines) | add)) end' coverage-report/Summary.json)
+          echo "Auth line coverage: ${AUTH}%"
+          [ "$AUTH" != "none" ] || { echo "::error::No QuotesApi.Auth classes found in the coverage report"; exit 1; }
+          awk -v c="$AUTH" 'BEGIN { exit !(c >= 80) }' || { echo "::error::Auth line coverage ${AUTH}% is below 80%"; exit 1; }

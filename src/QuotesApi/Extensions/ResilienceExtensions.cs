@@ -24,7 +24,7 @@ public static class ResilienceExtensions
 
                 // Polly runs outermost first: total timeout first, per-attempt timeout last (lesson order would make 10 s per attempt).
                 b.AddTimeout(o.TotalTimeout)
-                 .AddRetry(new HttpRetryStrategyOptions
+                 .AddRetry(Idempotent(new HttpRetryStrategyOptions
                  {
                      MaxRetryAttempts = o.MaxRetryAttempts,
                      BackoffType = DelayBackoffType.Exponential,
@@ -36,7 +36,7 @@ public static class ResilienceExtensions
                              a.AttemptNumber + 1, EntraBackchannel, a.RetryDelay.TotalMilliseconds, Describe(a.Outcome));
                          return default;
                      },
-                 })
+                 }))
                  .AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
                  {
                      FailureRatio = o.FailureRatio,
@@ -67,6 +67,15 @@ public static class ResilienceExtensions
             });
 
         return services;
+    }
+
+    // Retrying POST/PUT/PATCH/DELETE could repeat a side effect (e.g. create a record twice), so only
+    // idempotent calls (GET, HEAD, OPTIONS, TRACE) are retried. Today this client only downloads Entra
+    // metadata (GETs); this keeps it safe if someone reuses the client for a write.
+    private static HttpRetryStrategyOptions Idempotent(HttpRetryStrategyOptions options)
+    {
+        options.DisableForUnsafeHttpMethods();
+        return options;
     }
 
     // Status code or exception type only: never the URL or body.
