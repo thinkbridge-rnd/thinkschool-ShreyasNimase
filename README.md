@@ -65,7 +65,7 @@ The honest breakdown (it is heavier on integration tests than a classic pyramid)
 | [`requests/`](requests) | `.http` files for auth, quotes and collections |
 | [`docs/`](docs) | Testing strategy, observability, configuration, ADRs, WHY, the long-form API guide and log |
 | [`submissions/`](submissions) | Exercise and mentor-review material, by day and piece (screenshots, scripts, KQL, notes) |
-| [`.github/`](.github) | Workflows, pull-request template, CODEOWNERS |
+| [`.github/`](.github) | GitHub Actions workflows |
 | `azure.yaml`, `.azure/` | `azd` service and environment config (`.azure/` is local and ignored by git) |
 | `QuotesApi.slnx`, `global.json`, `Directory.*.props`, `.editorconfig`, `coverlet.runsettings` | Solution and build settings |
 

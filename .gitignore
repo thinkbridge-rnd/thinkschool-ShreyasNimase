@@ -128,6 +128,8 @@ ipch/
 
 # Visual Studio Trace Files
 *.e2e
+# ...but the E2E smoke-test project is source code, not a trace file (*.e2e matches its folder name on case-insensitive systems)
+!Quotes.Tests.E2E/
 
 # TFS 2012 Local Workspace
 $tf/

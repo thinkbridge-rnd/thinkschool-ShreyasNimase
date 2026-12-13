@@ -1,7 +1,0 @@
-# Everything needs the repo owner's review. Add mentors or teammates here once their GitHub handles are known.
-*                    @ShreyasNimase
-
-# Deployment and infrastructure: changes here can affect the live app, so call them out.
-/infra/              @ShreyasNimase
-/azure.yaml          @ShreyasNimase
-/.github/            @ShreyasNimase
