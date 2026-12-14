@@ -1,32 +1,32 @@
 # Learning log: Week 1, backend foundations
 
-One entry per piece, in my own words. The Quotes API pieces link to the detailed log in [`quotes/quotes-api/LEARNING.md`](quotes/quotes-api/LEARNING.md).
+One entry per piece, in my own words. The Quotes API pieces link to the detailed log in [`docs/quotes-api-LEARNING.md`](docs/quotes-api-LEARNING.md).
 
 Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/thinkschool) (Day 1 pieces 1–5) and [ShreyasNimase/Quotes](https://github.com/ShreyasNimase/Quotes) (Quotes API). Both are now imported into this repo.
 
 ## Day 1 Piece 1: Tools check
 
-- Done: installed and checked .NET SDK 10, Node.js 24, Git, Angular CLI and Claude Code. Notes are in [`Day1/piece1-tools-check/notes.md`](Day1/piece1-tools-check/notes.md).
+- Done: installed and checked .NET SDK 10, Node.js 24, Git, Angular CLI and Claude Code. Notes are in [`Day1/piece1-tools-check/notes.md`](submissions/day1/piece1-tools-check/notes.md).
 - Learned: a version command (`dotnet --version`, `node --version`) is the quickest proof that a tool is installed and on PATH. Most "command not found" problems are a missing PATH entry or a terminal opened before the install.
 
 ## Day 1 Piece 2: Hello in two languages
 
-- Done: hello world in C# ([`hello-cs`](Day1/piece2-hello/hello-cs)) and TypeScript ([`hello-ts`](Day1/piece2-hello/hello-ts)).
+- Done: hello world in C# ([`hello-cs`](submissions/day1/piece2-hello/hello-cs)) and TypeScript ([`hello-ts`](submissions/day1/piece2-hello/hello-ts)).
 - Learned: Node 24 runs `.ts` files directly, but it only strips the types and doesn't check them. `const n: number = "x"` still runs. Only `npx tsc --noEmit` catches the error. In C#, the compiler refuses to build that code at all.
 
 ## Day 1 Piece 3: Stand up an ASP.NET Core 10 minimal API
 
 - Done: the Quotes API, built in 7 stages: endpoints, validation, EF Core + SQLite, repository + DI, async + cancellation + logging, and a global error handler.
-- Learned: see Stages 1–7 in [`quotes/quotes-api/LEARNING.md`](quotes/quotes-api/LEARNING.md). In short: 400 for caller mistakes and 500 for ours, migrations keep the schema in Git, endpoints depend on interfaces, and `Program.cs` stays short with extension methods.
+- Learned: see Stages 1–7 in [`docs/quotes-api-LEARNING.md`](docs/quotes-api-LEARNING.md). In short: 400 for caller mistakes and 500 for ours, migrations keep the schema in Git, endpoints depend on interfaces, and `Program.cs` stays short with extension methods.
 
 ## Day 1 Piece 4: Refactor a god-method controller
 
-- Done: took an AI-generated `OrderController` with everything in one `Post` method and split it into controller, service and repository layers. I listed every smell first in [`REFACTOR_NOTES.md`](Day1/piece4-god-controller/REFACTOR_NOTES.md), then wrote a failing integration test and CI before changing code.
+- Done: took an AI-generated `OrderController` with everything in one `Post` method and split it into controller, service and repository layers. I listed every smell first in [`REFACTOR_NOTES.md`](submissions/day1/piece4-god-controller/REFACTOR_NOTES.md), then wrote a failing integration test and CI before changing code.
 - Learned: find and write down the bugs before refactoring (an off-by-one stock check, a null address, the quantity limit checked before merging lines). Empty `catch` blocks hide real failures, and one can even return 201 for an order that wasn't saved. Sync EF calls and a missing `CancellationToken` waste threads. A test that fails first proves the refactor fixed something.
 
 ## Day 1 Piece 5: Real AI-assisted work, not toys
 
-- Done: used Claude Code to replace the coupon `switch` with a strategy pattern (`ICoupon` with one class per coupon), and Copilot for the tests. Reflection is in [`AI_REFLECTION.md`](Day1/piece5-ai-assisted/AI_REFLECTION.md).
+- Done: used Claude Code to replace the coupon `switch` with a strategy pattern (`ICoupon` with one class per coupon), and Copilot for the tests. Reflection is in [`AI_REFLECTION.md`](submissions/day1/piece5-ai-assisted/AI_REFLECTION.md).
 - Learned: a new coupon is now a new class, not an edit to the service. AI output needs checking: Copilot invented error messages, and its stock test hit the quantity limit first, so it never actually tested stock. Unit tests that build classes by hand can miss a missing DI registration, so one test should go through the real API.
 
 ## Day 1 Piece 6: Entities, value objects, aggregate roots
@@ -161,7 +161,7 @@ Source repos: [ShreyasNimase/thinkschool](https://github.com/ShreyasNimase/think
 
 ## Day 5 Piece 6: Polly resilience on HTTP calls
 
-- Done: the Entra JwtBearer handler's metadata and JWKS download now goes through the named client `entra-oidc`, with a `Microsoft.Extensions.Http.Resilience` pipeline: 10 s total timeout, 3 jittered exponential retries, a circuit breaker (50% over 30 s) and a 3 s per-attempt timeout. Every retry is logged. A test forces 503, 503, 200 and shows the retry logs. The code is in [`ResilienceExtensions.cs`](quotes/quotes-api/QuotesApi/Extensions/ResilienceExtensions.cs) and [`ResilienceExtensionsTests.cs`](quotes/quotes-api/Quotes.Tests.Unit/Extensions/ResilienceExtensionsTests.cs).
+- Done: the Entra JwtBearer handler's metadata and JWKS download now goes through the named client `entra-oidc`, with a `Microsoft.Extensions.Http.Resilience` pipeline: 10 s total timeout, 3 jittered exponential retries, a circuit breaker (50% over 30 s) and a 3 s per-attempt timeout. Every retry is logged. A test forces 503, 503, 200 and shows the retry logs. The code is in [`ResilienceExtensions.cs`](src/QuotesApi/Extensions/ResilienceExtensions.cs) and [`ResilienceExtensionsTests.cs`](tests/Quotes.Tests.Unit/Extensions/ResilienceExtensionsTests.cs).
 - Learned: strategy order decides what a timeout means. Polly runs the first one added as the outermost, so the total timeout goes first and the per-attempt timeout last. The breaker's default minimum of 100 calls would never trip on a metadata endpoint. Details are in the Quotes log.
 - What would break this: a retried non-idempotent POST; an open breaker blocking Entra logins for 15 s; retries adding load to a struggling dependency; jitter hiding patterns in logs; removing the 10 s total, which leaves `HttpClient`'s 100 s.
 

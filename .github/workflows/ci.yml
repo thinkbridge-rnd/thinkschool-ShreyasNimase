@@ -12,9 +12,6 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: quotes/quotes-api
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +26,7 @@ jobs:
         run: dotnet build QuotesApi.slnx --no-restore
 
       - name: Test
-        run: dotnet test QuotesApi.slnx --no-build --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
+        run: dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E" --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --settings coverlet.runsettings
 
       - name: Merge coverage
         if: ${{ !cancelled() }}
@@ -42,17 +39,26 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: quotes/quotes-api/**/TestResults/*.trx
+          path: tests/**/TestResults/*.trx
 
       - name: Upload coverage
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: coverage
-          path: quotes/quotes-api/coverage-report
+          path: coverage-report
 
       - name: Enforce coverage >= 80%
         run: |
           LINE=$(jq '.summary.linecoverage' coverage-report/Summary.json)
           echo "Line coverage: ${LINE}%"
           awk -v c="$LINE" 'BEGIN { exit !(c >= 80) }' || { echo "::error::Line coverage ${LINE}% is below 80%"; exit 1; }
+
+      # Auth is security code, so it gets its own gate: a high overall number must not hide a thin Auth.
+      - name: Enforce Auth coverage >= 80%
+        run: |
+          AUTH=$(jq '[.coverage.assemblies[].classesinassembly[] | select(.name | startswith("QuotesApi.Auth."))]
+                     | if length == 0 then "none" else ((map(.coveredlines) | add) * 100 / (map(.coverablelines) | add)) end' coverage-report/Summary.json)
+          echo "Auth line coverage: ${AUTH}%"
+          [ "$AUTH" != "none" ] || { echo "::error::No QuotesApi.Auth classes found in the coverage report"; exit 1; }
+          awk -v c="$AUTH" 'BEGIN { exit !(c >= 80) }' || { echo "::error::Auth line coverage ${AUTH}% is below 80%"; exit 1; }

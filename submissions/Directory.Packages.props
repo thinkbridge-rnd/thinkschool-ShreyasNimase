@@ -1,0 +1,6 @@
+<Project>
+  <!-- Exercises keep their own package versions; central management is for src/ and tests/ only. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

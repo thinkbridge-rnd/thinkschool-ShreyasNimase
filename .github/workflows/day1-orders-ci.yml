@@ -1,0 +1,19 @@
+name: day1-orders-ci
+on:
+  push:
+    paths:
+      - "submissions/day1/piece4-god-controller/**"
+      - ".github/workflows/day1-orders-ci.yml"
+  pull_request:
+    paths:
+      - "submissions/day1/piece4-god-controller/**"
+      - ".github/workflows/day1-orders-ci.yml"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet test submissions/day1/piece4-god-controller/Orders.slnx

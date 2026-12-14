@@ -1,0 +1,4 @@
+<Project>
+  <!-- Exercises are frozen mentor evidence: don't apply the src/tests build rules to them.
+       (MSBuild uses the nearest Directory.Build.props, so this shadows the root one.) -->
+</Project>

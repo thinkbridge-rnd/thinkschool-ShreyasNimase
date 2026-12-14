@@ -1,0 +1,50 @@
+# Quote requests. Run the login in auth.http first, or paste an access token below.
+
+@host = http://localhost:5011
+@accessToken = <paste the access_token from auth.http>
+
+### List quotes (public), page 1, 10 per page
+GET {{host}}/api/quotes?page=1&size=10
+
+### Bad paging: 400 ValidationProblemDetails
+GET {{host}}/api/quotes?page=0&size=1000
+
+### One quote (public). A missing id gives 404 ProblemDetails.
+GET {{host}}/api/quotes/1
+
+### Create a quote: needs a token with the quotes.write scope. 201.
+POST {{host}}/api/quotes
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "author": "Grace Hopper",
+  "text": "The most dangerous phrase in the language is: we've always done it this way."
+}
+
+### Create without a token: 401 with a WWW-Authenticate: Bearer header
+POST {{host}}/api/quotes
+Content-Type: application/json
+
+{
+  "author": "Grace Hopper",
+  "text": "No token, no quote."
+}
+
+### Invalid body (empty author and text): 400 ValidationProblemDetails
+POST {{host}}/api/quotes
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "author": "", "text": "" }
+
+### Empty object: 400
+POST {{host}}/api/quotes
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{}
+
+### Delete a quote: only its owner may (403 for someone else's quote, 404 if it does not exist). 204 on success.
+DELETE {{host}}/api/quotes/1
+Authorization: Bearer {{accessToken}}
