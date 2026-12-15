@@ -1,0 +1,3 @@
+﻿"  |--Nested Loops(Inner Join, OUTER REFERENCES:([Uniq1001], [QuotesDb].[dbo].[QuotesBig].[QuoteId], [Expr1004]) WITH UNORDERED PREFETCH)"
+"       |--Index Seek(OBJECT:([QuotesDb].[dbo].[QuotesBig].[IX_QuotesBig_AuthorId]), SEEK:([QuotesDb].[dbo].[QuotesBig].[AuthorId]=(500)) ORDERED FORWARD)"
+"       |--Clustered Index Seek(OBJECT:([QuotesDb].[dbo].[QuotesBig].[CIX_QuotesBig_QuoteId]), SEEK:([QuotesDb].[dbo].[QuotesBig].[QuoteId]=[QuotesDb].[dbo].[QuotesBig].[QuoteId] AND [Uniq1001]=[Uniq1001]) LOOKUP ORDERED FORWARD)"
