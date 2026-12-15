@@ -31,16 +31,19 @@ public static class QuoteEndpoints
         }).AllowAnonymous();
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
-    IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
-{
-    // The owner comes from the signed token, never from the request body (that could be faked).
-    var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.UserId);
-    if (result.Error is not null)
-        return Results.Problem(title: "Business rule violated", detail: result.Error, statusCode: 400);
+            IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            // The owner comes from the signed token, never from the request body (that could be faked).
+            var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.UserId);
+            if (result.Error is not null)
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    [result.Field!] = [result.Error]   // Field is always set when Error is set (see Quote.Create)
+                });
 
-    var quote = await repo.AddAsync(result.Quote!, ct);
-    return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
-}).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
+            var quote = await repo.AddAsync(result.Quote!, ct);
+            return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
+        }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {

@@ -1,6 +1,6 @@
 namespace QuotesApi.Models;
 
-public sealed record QuoteResult(Quote? Quote, string? Error);
+public sealed record QuoteResult(Quote? Quote, string? Field, string? Error);
 
 public sealed class Quote
 {
@@ -22,14 +22,15 @@ public sealed class Quote
         text = text?.Trim() ?? "";
 
         if (author.Length < 1 || author.Length > MaxAuthorLength)
-            return new QuoteResult(null, $"Author must be 1 to {MaxAuthorLength} characters.");
+            return new QuoteResult(null, "author", $"Author must be 1 to {MaxAuthorLength} characters.");
         if (text.Length < 1 || text.Length > MaxTextLength)
-            return new QuoteResult(null, $"Text must be 1 to {MaxTextLength} characters.");
+            return new QuoteResult(null, "text", $"Text must be 1 to {MaxTextLength} characters.");
         if (string.IsNullOrWhiteSpace(ownerId))
-            return new QuoteResult(null, "OwnerId is required.");
+            return new QuoteResult(null, "ownerId", "OwnerId is required.");
 
         return new QuoteResult(
             new Quote { Author = author, Text = text, CreatedAtUtc = createdAtUtc, OwnerId = ownerId },
+            null,
             null);
     }
 

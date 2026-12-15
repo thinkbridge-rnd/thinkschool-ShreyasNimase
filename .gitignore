@@ -503,3 +503,7 @@ TestResults/
 # Private values for the .http request files (tokens, passwords)
 http-client.private.env.json
 rest-client.env.json
+
+# Personal learning logs (kept locally, not committed)
+/LEARNING.md
+/docs/quotes-api-LEARNING.md

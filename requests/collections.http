@@ -15,7 +15,7 @@ Content-Type: application/json
 ###
 @collectionId = {{createCollection.response.body.$.id}}
 
-### Name too short: 400 (a domain rule, returned as ProblemDetails)
+### Name too short: 400 ValidationProblemDetails (errors.name)
 POST {{host}}/api/collections
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
