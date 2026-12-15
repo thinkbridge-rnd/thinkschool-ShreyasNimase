@@ -11,7 +11,7 @@ public sealed class Collection
     {
         name = name?.Trim() ?? "";
         if (name.Length < 3 || name.Length > 80)
-            throw new DomainException("Name must be 3 to 80 characters.");
+            throw new DomainException("Name must be 3 to 80 characters.", "name");
         if (string.IsNullOrWhiteSpace(ownerId))
             throw new DomainException("OwnerId is required.");
 

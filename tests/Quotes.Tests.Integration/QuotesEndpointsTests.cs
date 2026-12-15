@@ -117,9 +117,31 @@ public abstract class QuotesEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
+        // Validation errors name the field they belong to (ValidationProblemDetails), like the page/size errors.
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        json.RootElement.GetProperty("title").GetString().Should().Be("Business rule violated");
-        json.RootElement.GetProperty("detail").GetString().Should().Contain("Author");
+        json.RootElement.GetProperty("status").GetInt32().Should().Be(400);
+        var errors = json.RootElement.GetProperty("errors");
+        errors.TryGetProperty("author", out var authorErrors).Should().BeTrue();
+        authorErrors[0].GetString().Should().Contain("Author");
+    }
+
+    [Fact]
+    public async Task CreateQuote_EmptyText_Returns400ValidationProblemOnText()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var client = factory.CreateAuthedClient(user);
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", ""));
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = json.RootElement.GetProperty("errors");
+        errors.TryGetProperty("text", out var textErrors).Should().BeTrue();
+        textErrors[0].GetString().Should().Contain("Text");
     }
 
     [Fact]

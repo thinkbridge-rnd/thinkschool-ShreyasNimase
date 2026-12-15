@@ -16,6 +16,17 @@ public class GlobalExceptionHandler : IExceptionHandler
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
+        if (exception is DomainException { Field: not null } fieldError)
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await httpContext.Response.WriteAsJsonAsync(new HttpValidationProblemDetails(
+                new Dictionary<string, string[]> { [fieldError.Field] = [fieldError.Message] })
+            {
+                Status = StatusCodes.Status400BadRequest
+            }, options: null, contentType: "application/problem+json", cancellationToken);
+            return true;
+        }
+
         if (exception is DomainException)
         {
             httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;

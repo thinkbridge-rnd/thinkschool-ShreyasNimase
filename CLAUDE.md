@@ -1,0 +1,136 @@
+# CLAUDE.md
+
+Instructions for AI coding agents working in this repo. Follow these rules by default. If a rule conflicts with a direct request from me, tell me and ask before proceeding.
+
+## Project overview
+
+- ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
+- Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
+- Auth: self-issued HS256 JWT with rotating refresh tokens, plus Entra ID as a second issuer.
+- Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
+- Deployed to Azure Container Apps with `azd`. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
+- This is a learning repo (ThinkSchool, built piece by piece). Mentor-review material lives in `submissions/`.
+- Layout:
+  - `src/QuotesApi` production code
+  - `tests/` tests (`Domain`, `Unit`, `Integration`, `E2E`, plus `Shared/` helpers)
+  - `docs/` documentation and ADRs (`docs/adr/`)
+  - `requests/` `.http` files
+  - `infra/`, `azure.yaml` Bicep and `azd` config
+  - `ops/` local trace dashboard compose file
+  - `.github/workflows/` CI
+  - `submissions/` exercise evidence, frozen. It has its own `Directory.Build.props` that opts out of the build rules. Don't edit it unless I ask.
+
+## Commands
+
+Run these before saying work is done:
+
+```
+dotnet restore QuotesApi.slnx
+dotnet build QuotesApi.slnx --no-restore
+dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E"
+```
+
+- The build treats warnings as errors and runs the `.editorconfig` style rules. A warning fails the build.
+- The SQL Server integration tests use Testcontainers and need Docker running. Without Docker: `dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"`. Say so if you skipped them.
+- E2E tests are skipped unless `QUOTES_E2E_BASE_URL` is set. CI excludes them.
+- Run the app: `dotnet run --project src/QuotesApi` (listens on `http://localhost:5011`). It needs `Jwt:Key` in user-secrets; see the README.
+- Coverage, same as CI: `dotnet test QuotesApi.slnx --filter "Category!=E2E" --collect:"XPlat Code Coverage" --settings coverlet.runsettings`. CI fails under 80% line coverage overall, and under 80% for `QuotesApi.Auth` alone.
+- Never claim something works unless you ran it. If you couldn't run it, say so.
+
+## How to work
+
+1. Read the relevant code before changing it. Follow existing patterns and naming.
+2. Make the smallest change that solves the problem. No unrelated refactors, renames or reformatting.
+3. Don't add libraries or abstractions without asking. Prefer what is already in the project.
+4. For anything non-trivial, state your plan in a few lines first, then implement.
+5. Explain what changed and why. Don't ship code you can't explain.
+6. If requirements are unclear, ask one focused question instead of guessing.
+7. I write the code to learn. You may edit, but explain why and get my approval before each change.
+
+## Code standards (C#)
+
+- Nullable reference types on. No `!` null-forgiving without a comment explaining why.
+- Naming: `PascalCase` for types and members, `camelCase` for locals and parameters, `_camelCase` for private fields, `I` prefix for interfaces.
+- Every async method that does I/O takes a `CancellationToken` as its last parameter and passes it down to EF Core, `HttpClient` and `Task.Delay`.
+- Never use `.Result`, `.Wait()` or `Task.Run` inside async code.
+- Use constructor injection. No `new HttpClient()` in methods and no service locator. Use `AddHttpClient`.
+- Use the correct DI lifetime: Singleton for stateless cross-cutting services (e.g. `IClock`), Scoped for `DbContext` and repositories, Transient for lightweight stateless services.
+- Use `IClock`, not `DateTime.UtcNow` or `DateTimeOffset.UtcNow`, so tests can fix time. `SystemClock` is the only place allowed to read the real clock.
+- Keep `Program.cs` thin. Put wiring in extension methods such as `AddInfrastructure()`, `AddJwtAuth()` and `MapQuoteEndpoints()` (in `Extensions/` and `Endpoints/`).
+- Prefer small methods and early returns. Don't leave commented-out code or unused usings.
+- NuGet versions live only in `Directory.Packages.props` (central package management). Project files say which package, never which version. Pin exact versions, no floating ones (`10.0.*`).
+
+## Architecture and domain
+
+- Business rules live in the domain model (`Models/`), not in endpoints or repositories.
+- Mutate aggregates only through the aggregate root (e.g. `collection.AddItem(quoteId, clock.UtcNow)`), never by touching child collections directly.
+- Aggregates enforce their own invariants. They throw `DomainException` (or return a domain error, as `Quote` does) when broken. `GlobalExceptionHandler` turns `DomainException` into a 400 `ProblemDetails`, or a 400 `ValidationProblemDetails` when it carries a `Field` (bad input, like the collection name). `QuoteResult` carries a `Field` the same way.
+- Value objects are immutable (`CollectionItem` is a record).
+- Repositories hide EF Core from the domain. Endpoints don't use `DbContext` directly. Known exception: the `/login` handler in `AuthEndpoints.cs` still injects `QuoteDbContext` (no user repository yet). Don't copy that pattern. TODO: move it behind a repository.
+- Errors return `ProblemDetails`; validation errors return `ValidationProblemDetails` (`Results.ValidationProblem`). Never return raw exception messages.
+
+## Database (EF Core)
+
+- Two providers means two migration sets, each with its own snapshot:
+  - SQLite: `QuoteDbContext`, in `Migrations/`
+  - SQL Server: `SqlServerQuoteDbContext`, in `Migrations/SqlServer/`
+- A schema change needs a migration for both:
+  ```
+  dotnet ef migrations add <Name> --context QuoteDbContext
+  dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir Migrations/SqlServer
+  ```
+- Never edit an applied migration; add a new one. Name migrations clearly (e.g. `AddRefreshTokenFamilyId`).
+- Don't hand-edit generated snapshot files.
+- Use `AsNoTracking()` for read-only queries. Watch for N+1 queries.
+- The app calls `MigrateAsync()` at startup, so a new migration is applied on the next run.
+
+## Security
+
+- **Never commit secrets**: passwords, API keys, JWT signing keys, connection strings, tokens. Use `dotnet user-secrets` locally and Key Vault in Azure.
+- Don't hardcode credentials in code, docs, `.http` files or tests. Use placeholders such as `<your-password>`. (Entra tenant and client IDs in `appsettings.json` are public identifiers, not secrets.)
+- Hash passwords with BCrypt. Never roll your own crypto.
+- Authorization uses policies, not hardcoded roles. Policy names and scopes are constants in `Auth/Policies.cs`: `can-write-quotes`, `can-delete-own-quote`, `can-edit-own-collection`, `can-read-own-collection`. Endpoints use the constants, not raw strings.
+- Secure by default: a fallback policy requires authentication on every endpoint. Anything public (like `/health`) must say `.AllowAnonymous()` explicitly. `EndpointPolicyGuardTests` guards this.
+- Never log passwords, tokens or personal data.
+- Don't run commands that modify live Azure resources (`az ... create/set/delete`, `azd up`, `azd provision`, `azd deploy`, Key Vault writes) unless I explicitly ask. Show the command and wait. When I do ask, use the names from the lesson verbatim.
+
+## Logging and observability
+
+- Use structured logging: `logger.LogInformation("Created quote {QuoteId}", id)`. Never string interpolation in log messages.
+- Every request carries a `CorrelationId` (also returned as the `X-Correlation-ID` header) and the W3C `TraceId`/`SpanId`. Both appear in the Serilog console template. Don't add a custom property named `TraceId`: Serilog already provides one.
+- For significant operations not covered by automatic instrumentation, add a span using the shared `ActivitySource` in `TelemetryExtensions`. Don't create a new source per class.
+- Log levels (in `appsettings.json`): your own code at `Information`; `Microsoft.AspNetCore` and `Microsoft.EntityFrameworkCore` at `Warning`.
+
+## Testing
+
+- Follow the pyramid in spirit: many domain and unit tests, fewer integration tests, very few E2E tests. The repo is heavier on integration tests than a classic pyramid; see `docs/testing-strategy.md`.
+- Stack: xUnit everywhere. FluentAssertions in Unit, Integration and E2E (the Domain project uses plain xUnit asserts). NSubstitute in Unit only.
+- Integration tests boot the real app with `WebApplicationFactory` (`SqliteQuotesApiFactory` or `SqlServerQuotesApiFactory`). Each test creates its own factory, so each gets a fresh database. `IClock` is swapped for `FakeClock`.
+- Tag tests that need a provider with `[Trait("Db", "Sqlite")]` or `[Trait("Db", "SqlServer")]`, and E2E with `[Trait("Category", "E2E")]`.
+- Name new tests `Method_StateUnderTest_ExpectedBehavior`. Use Arrange / Act / Assert. Some older tests use other names; don't rename them.
+- Be explicit in each test. No hidden setup methods. The one shared fixture is the SQL Server container (`SqlServerContainerFixture`). Use `[Theory]` with `[InlineData]` for parameterized cases.
+- Every bug fix gets a test that fails before the fix and passes after.
+- Don't write tests only to raise coverage. Test behavior that could really regress.
+- Never delete or weaken a failing test to make the build pass. Fix the cause or ask me.
+
+## Git and PRs
+
+- Never commit, push or open a PR unless I ask. I run git myself; stop at "files ready". When I do ask, don't add co-author trailers.
+- Don't commit directly to `main`. Use one branch per piece, named like `day7-piece3-set-operations`.
+- Commit messages follow Conventional Commits with the day as scope: `feat(day7): ...`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
+- Keep commits small and focused. CI must be green before merge.
+- Before suggesting a commit, show me `git status` and `git diff` highlights, and confirm no secret files are included.
+
+## Documentation
+
+- Update the README or `docs/` when behavior, setup steps or endpoints change.
+- After each finished piece, add it to both learning logs: `LEARNING.md` and `docs/quotes-api-LEARNING.md`. They are my private logs: they are in `.gitignore`, kept on my machine only, never committed or pushed. Don't link to them from tracked files (README, docs).
+- Keep docs accurate. Don't invent URLs, numbers or results. Mark unknowns as `TODO`.
+- Write plainly and avoid filler.
+
+## What not to do
+
+- Don't guess at APIs or package versions. Check the docs or the installed version first.
+- Don't follow a suggestion blindly just because it compiles. Verify it works in the container as well as locally.
+- Don't expand scope beyond the task.
+- Don't leave the repo in a broken state. If you can't finish, say what is left.

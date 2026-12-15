@@ -1,7 +1,6 @@
 # ThinkSchool
 
 My work for the ThinkBridge ThinkSchool program, Week 1: backend foundations with .NET 10.
-What I learned in each piece is in [`LEARNING.md`](LEARNING.md).
 
 ## What this is
 
@@ -97,4 +96,3 @@ azd deploy      # pushes a new image to the existing app
 - Why a rich Quote: [`docs/WHY.md`](docs/WHY.md)
 - Logs vs metrics vs traces: [`docs/observability.md`](docs/observability.md)
 - Configuration and secrets: [`docs/configuration.md`](docs/configuration.md)
-- The detailed per-piece log: [`docs/quotes-api-LEARNING.md`](docs/quotes-api-LEARNING.md)

@@ -155,7 +155,10 @@ Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user cre
 
 Validation rules: `author` and `text` are required; author max 200 characters,
 text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 or more, and `size` must be between 1 and 100.
-Errors use the standard `ProblemDetails` / `ValidationProblemDetails` format.
+Errors use the standard `ProblemDetails` / `ValidationProblemDetails` format. Bad input returns a 400
+`ValidationProblemDetails` with an `errors` entry named after the field: `author`, `text`, `page`, `size`,
+or `name` (a collection name must be 3 to 80 characters). Other broken business rules, such as adding a quote
+that is already in the collection, return a plain 400 `ProblemDetails`.
 
 ### Authentication
 
@@ -467,7 +470,7 @@ traces
 | project timestamp, message, QuoteId = tostring(customDimensions.QuoteId)
 ```
 
-Alert `quotes-slow-post`: a log search alert, evaluated every 5 min over a 5 min window, severity 2, which emails the action group. It fires when this query returns a row:
+Alert `quotes-slow-post`: a log search alert, evaluated every 5 min over a 5 min window, severity 2, which emails the action group. There are two rules with this name, one per App Insights resource: the one in `rg-quotes-dev` watches `appi-quotes-sn01` (data from local runs), and the one in `rg-quotes-api-dev` watches `appi-nf2jrcycpza5w` (data from the app deployed on Azure Container Apps). Both use the action group `ag-quotes-sn01`, so delete the new rule or give it its own action group before deleting `rg-quotes-dev`. Each fires when this query returns a row:
 
 ```kusto
 requests

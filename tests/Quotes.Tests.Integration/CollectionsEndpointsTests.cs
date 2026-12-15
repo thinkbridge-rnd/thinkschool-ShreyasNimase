@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Auth;
 using QuotesApi.Dtos;
@@ -31,6 +32,25 @@ public abstract class CollectionsEndpointsTests
 
         addExisting.StatusCode.Should().Be(HttpStatusCode.OK);
         addMissing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task CreateCollection_NameTooShort_Returns400ValidationProblemOnName()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var client = factory.CreateAuthedClient(user);
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/collections", new CreateCollectionRequest("ab"));
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = json.RootElement.GetProperty("errors");
+        errors.TryGetProperty("name", out var nameErrors).Should().BeTrue();
+        nameErrors[0].GetString().Should().Contain("Name");
     }
 
     [Fact]
