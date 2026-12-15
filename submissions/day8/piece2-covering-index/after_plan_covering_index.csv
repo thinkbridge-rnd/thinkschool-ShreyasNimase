@@ -1,0 +1,1 @@
+﻿"  |--Index Seek(OBJECT:([QuotesDb].[dbo].[QuotesBig].[IX_QuotesBig_AuthorId_Covering]), SEEK:([QuotesDb].[dbo].[QuotesBig].[AuthorId]=CONVERT_IMPLICIT(int,[@1],0)) ORDERED FORWARD)"
