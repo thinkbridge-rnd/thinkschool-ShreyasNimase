@@ -1,0 +1,1 @@
+﻿"  |--Index Seek(OBJECT:([QuotesDb].[dbo].[PerfQuotes].[IX_PerfQuotes_AuthorId] AS [q]), SEEK:([q].[AuthorId]=[@p]) ORDERED FORWARD)"
