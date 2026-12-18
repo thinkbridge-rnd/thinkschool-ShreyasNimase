@@ -326,7 +326,7 @@ don't change when a rule does.
 | `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
 | `can-read-own-collection` | Custom requirement | The collection's `OwnerId` equals the caller's id. No write scope, so a read-only token can read | `GET /api/collections/{id}` |
 
-**Secure by default.** `AddAuthorization` sets a `FallbackPolicy` of
+**Secure by default.** `AddAuthorizationBuilder().SetFallbackPolicy(...)` sets a fallback policy of
 `RequireAuthenticatedUser()`. It applies to every endpoint that names no policy, so
 a forgotten endpoint answers `401` instead of being open. Public endpoints opt out
 with `.AllowAnonymous()`: only `/api/auth/*`, the two quote GETs and `/health` do.

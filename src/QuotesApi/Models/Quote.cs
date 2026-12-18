@@ -7,14 +7,14 @@ public sealed class Quote
     public const int MaxAuthorLength = 200;
     public const int MaxTextLength = 1000;
 
-    private Quote() { }   // used by EF Core
+    private Quote() { }
 
     public int Id { get; private set; }
     public string Author { get; private set; } = "";
-    public string Text { get; private set; } = "";   // no setter or method changes this after Create
+    public string Text { get; private set; } = "";
     public DateTime CreatedAtUtc { get; private set; }
     public bool IsDeleted { get; private set; }
-    public string OwnerId { get; private set; } = "";   // user id from the token ("sub" or "oid"), set once
+    public string OwnerId { get; private set; } = "";
 
     public static QuoteResult Create(string? author, string? text, DateTime createdAtUtc, string? ownerId)
     {

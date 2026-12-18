@@ -4,8 +4,6 @@ using System.Text.Json;
 
 namespace Quotes.Tests.E2E;
 
-// Read-only smoke checks against a deployed API. They never write data, so they are safe to point at
-// a live environment. Run: set QUOTES_E2E_BASE_URL=https://... then `dotnet test --filter Category=E2E`.
 [Trait("Category", "E2E")]
 public class SmokeTests : IDisposable
 {
@@ -16,7 +14,11 @@ public class SmokeTests : IDisposable
         Timeout = TimeSpan.FromSeconds(30),
     };
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [E2EFact]
     public async Task Health_Always_ReturnsHealthy()

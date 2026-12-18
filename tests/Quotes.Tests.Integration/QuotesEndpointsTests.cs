@@ -7,18 +7,17 @@ using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration;
 
-// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
 public abstract class QuotesEndpointsTests
 {
     protected abstract QuotesApiFactory CreateFactory();
 
-    private const string Password = "test-password";
+    private const string _password = "test-password";
 
     [Fact]
     public async Task GetQuotes_EmptyDatabase_Returns200WithEmptyList()
     {
         await using var factory = CreateFactory();
-        var client = factory.CreateClient();   // anonymous: reading is public
+        var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/quotes");
 
@@ -86,7 +85,7 @@ public abstract class QuotesEndpointsTests
     public async Task CreateQuote_WithToken_Returns201WithLocationAndFakeClockTime()
     {
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
 
         var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
@@ -97,10 +96,8 @@ public abstract class QuotesEndpointsTests
         quote.Text.Should().Be("Hello");
         response.Headers.Location!.OriginalString.Should().Be($"/api/quotes/{quote.Id}");
 
-        // Proves the IClock override reached the endpoint: the time is the fake clock's, not DateTime.UtcNow.
         quote.CreatedAtUtc.Should().Be(factory.Clock.UtcNow.UtcDateTime);
 
-        // And the quote is really in the database: GET returns it.
         var get = await client.GetFromJsonAsync<QuoteResponse>(response.Headers.Location);
         get.Should().BeEquivalentTo(quote);
     }
@@ -109,7 +106,7 @@ public abstract class QuotesEndpointsTests
     public async Task CreateQuote_EmptyAuthor_Returns400ProblemDetails()
     {
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
 
         var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("", "Hello"));
@@ -117,7 +114,6 @@ public abstract class QuotesEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-        // Validation errors name the field they belong to (ValidationProblemDetails), like the page/size errors.
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         json.RootElement.GetProperty("status").GetInt32().Should().Be(400);
         var errors = json.RootElement.GetProperty("errors");
@@ -130,7 +126,7 @@ public abstract class QuotesEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
 
         // Act
@@ -148,8 +144,8 @@ public abstract class QuotesEndpointsTests
     public async Task CreateQuote_ReadOnlyScope_Returns403()
     {
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
-        var client = factory.CreateAuthedClient(user, Policies.ScopeRead);   // logged in, but no quotes.write
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user, Policies.ScopeRead);
 
         var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
 
@@ -160,7 +156,7 @@ public abstract class QuotesEndpointsTests
     public async Task DeleteQuote_Owner_Returns204ThenGetReturns404()
     {
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
         var id = await CreateQuoteAsync(client);
 
@@ -175,8 +171,8 @@ public abstract class QuotesEndpointsTests
     public async Task DeleteQuote_NotTheOwner_Returns403()
     {
         await using var factory = CreateFactory();
-        var owner = await factory.CreateUserAsync("ada@test.local", Password);
-        var other = await factory.CreateUserAsync("bob@test.local", Password);
+        var owner = await factory.CreateUserAsync("ada@test.local", _password);
+        var other = await factory.CreateUserAsync("bob@test.local", _password);
         var id = await CreateQuoteAsync(factory.CreateAuthedClient(owner));
 
         var response = await factory.CreateAuthedClient(other).DeleteAsync($"/api/quotes/{id}");
@@ -184,7 +180,6 @@ public abstract class QuotesEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    // Creates a quote and returns its id from the Location header ("/api/quotes/{id}").
     private static async Task<int> CreateQuoteAsync(HttpClient client)
     {
         var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));

@@ -70,7 +70,7 @@ public class UserTests
     [InlineData("  Ana@Example.com  ", "ana@example.com")]
     public void NormalizeEmail_AnyInput_ReturnsTrimmedLowerCase(string? email, string expected)
     {
-        // Arrange (inputs come from InlineData)
+        // Arrange
 
         // Act
         var result = User.NormalizeEmail(email);

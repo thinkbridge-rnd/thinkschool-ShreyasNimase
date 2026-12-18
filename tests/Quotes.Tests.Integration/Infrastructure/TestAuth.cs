@@ -19,7 +19,6 @@ public static class TestAuth
     public static readonly string Key =
         Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
 
-    // A test host with its own SQLite file and the test signing key.
     public static WebApplicationFactory<Program> CreateFactory(Action<IServiceCollection>? configureServices = null)
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.db");
@@ -29,8 +28,7 @@ public static class TestAuth
             {
                 builder.UseSetting("ConnectionStrings:Quotes", $"Data Source={dbPath};Pooling=False");
                 builder.UseSetting("Jwt:Key", Key);
-                // This host runs as Development, so it loads user-secrets: switch Azure off explicitly,
-                // or tests would need `az login` and would send test traffic to App Insights.
+                // Development loads user-secrets: switch Azure off so tests don't need az login or hit App Insights.
                 builder.UseSetting("KeyVault:Uri", "");
                 builder.UseSetting("ApplicationInsights:ConnectionString", "");
                 if (configureServices is not null)
@@ -50,18 +48,14 @@ public static class TestAuth
         return user;
     }
 
-    // Mints an access token with the app's own JwtOptions. The clock defaults to the REAL one:
-    // the server checks exp/nbf against real time, not IClock, so a fake future clock would
-    // make a token that is "not yet valid".
+    // Clock defaults to the real one: the server checks exp/nbf against real time, not IClock.
     public static string MintToken(IServiceProvider services, User user, IClock? clock = null)
     {
         var options = services.GetRequiredService<IOptionsMonitor<JwtOptions>>();
         return new TokenService(options, clock ?? new SystemClock()).CreateTokens(user).AccessToken;
     }
 
-    // A valid local token (right key, issuer, audience, lifetime) carrying ONLY the scopes given.
-    // TokenService always grants read+write, so this is how a test gets "logged in, but not allowed":
-    // authentication passes, the policy fails -> 403, not 401.
+    // TokenService always grants read+write; this mints a valid token with only the given scopes (403, not 401).
     public static string MintTokenWithScopes(IServiceProvider services, User user, params string[] scopes)
     {
         var o = services.GetRequiredService<IOptions<JwtOptions>>().Value;

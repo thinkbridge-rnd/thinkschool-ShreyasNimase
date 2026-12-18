@@ -44,7 +44,7 @@ public class InfrastructureExtensionsTests
         var config = Config(new()
         {
             ["Database:Provider"] = "sqlserver",
-            ["ConnectionStrings:Quotes"] = "Server=unused;Database=unused",  // never opened
+            ["ConnectionStrings:Quotes"] = "Server=unused;Database=unused",
         });
         using var provider = new ServiceCollection().AddInfrastructure(config).BuildServiceProvider();
         using var scope = provider.CreateScope();

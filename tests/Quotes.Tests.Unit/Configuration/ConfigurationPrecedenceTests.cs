@@ -4,13 +4,10 @@ using QuotesApi.Auth;
 
 namespace Quotes.Tests.Unit.Configuration;
 
-// Builds config in the same order WebApplication.CreateBuilder does:
-// appsettings.json -> appsettings.{Environment}.json -> (user-secrets in Dev) -> env vars.
-// Later sources win. Env vars use a unique prefix so parallel tests can't see each other's.
 public class ConfigurationPrecedenceTests
 {
-    private const string BaseJson = """{ "Jwt": { "AccessTokenLifetime": "00:15:00" } }""";
-    private const string DevJson  = """{ "Jwt": { "AccessTokenLifetime": "00:10:00" } }""";
+    private const string _baseJson = """{ "Jwt": { "AccessTokenLifetime": "00:15:00" } }""";
+    private const string _devJson = """{ "Jwt": { "AccessTokenLifetime": "00:10:00" } }""";
 
     private static TimeSpan Resolve(bool withDevFile, string? envVarName, string? envValue)
     {
@@ -20,9 +17,9 @@ public class ConfigurationPrecedenceTests
         try
         {
             var builder = new ConfigurationBuilder()
-                .AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(BaseJson)));
+                .AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(_baseJson)));
             if (withDevFile)
-                builder.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(DevJson)));
+                builder.AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(_devJson)));
             builder.AddEnvironmentVariables(prefix);
 
             var jwt = builder.Build().GetSection(JwtOptions.SectionName).Get<JwtOptions>()!;
@@ -36,10 +33,10 @@ public class ConfigurationPrecedenceTests
     }
 
     [Theory]
-    [InlineData(false, null, "00:15:00")]                        // only appsettings.json
-    [InlineData(true, null, "00:10:00")]                         // Development file beats base
-    [InlineData(true, "Jwt__AccessTokenLifetime", "00:02:00")]   // env var beats both
-    [InlineData(false, "Jwt__AccessTokenLifetime", "00:02:00")]  // env var beats base alone
+    [InlineData(false, null, "00:15:00")]
+    [InlineData(true, null, "00:10:00")]
+    [InlineData(true, "Jwt__AccessTokenLifetime", "00:02:00")]
+    [InlineData(false, "Jwt__AccessTokenLifetime", "00:02:00")]
     public void Resolve_LaterSourceWins(bool withDevFile, string? envVarName, string expected)
     {
         // Act
@@ -52,9 +49,6 @@ public class ConfigurationPrecedenceTests
     [Fact]
     public void Resolve_EnvVarWithSingleUnderscore_IsIgnored()
     {
-        // "__" maps to ":" (Linux env var names can't contain ':'). One "_" is just part of the name,
-        // so it becomes an unrelated key and silently changes nothing.
-
         // Act
         var lifetime = Resolve(withDevFile: true, "Jwt_AccessTokenLifetime", "00:02:00");
 

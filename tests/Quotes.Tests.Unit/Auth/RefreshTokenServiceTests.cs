@@ -11,8 +11,6 @@ namespace Quotes.Tests.Unit.Auth;
 
 public class RefreshTokenServiceTests
 {
-    // Each test calls this itself. It opens a private SQLite database in memory (the same
-    // provider as production) that lives until the context, which owns the connection, is disposed.
     private static QuoteDbContext NewInMemoryDb()
     {
         var connection = new SqliteConnection("DataSource=:memory:");
@@ -94,12 +92,11 @@ public class RefreshTokenServiceTests
         db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, familyId, now, now.AddDays(7)));
         await db.SaveChangesAsync();
 
-        // The real user rotates refresh-1 and now holds refresh-2.
         var firstRotation = await sut.RotateAsync("refresh-1", CancellationToken.None);
         firstRotation.Status.Should().Be(RefreshStatus.Success);
         clock.UtcNow = now.AddMinutes(5);
 
-        // Act: a thief replays the old refresh-1.
+        // Act
         var result = await sut.RotateAsync("refresh-1", CancellationToken.None);
 
         // Assert
@@ -152,7 +149,7 @@ public class RefreshTokenServiceTests
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var token = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
-        token.Revoke(now);   // logged out
+        token.Revoke(now);
         db.RefreshTokens.Add(token);
         await db.SaveChangesAsync();
 

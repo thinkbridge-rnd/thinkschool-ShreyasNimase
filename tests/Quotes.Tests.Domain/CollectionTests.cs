@@ -2,10 +2,9 @@ using QuotesApi.Models;
 
 namespace Quotes.Tests.Domain;
 
-// Pure aggregate rules: no database, no fixtures. See QuoteRulesTests for why plain xunit asserts.
 public class CollectionTests
 {
-    private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+    private static readonly DateTimeOffset _now = DateTimeOffset.UnixEpoch;
 
     private static Collection NewCollection() => new("My favourites", "owner-1");
 
@@ -13,14 +12,12 @@ public class CollectionTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(null)]
-    public void Empty_name_throws(string? name)
-    {
+    public void Empty_name_throws(string? name) =>
         Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
-    }
 
     [Theory]
     [InlineData("ab")]
-    [InlineData("  ab  ")]   // trimmed first: 2 real characters
+    [InlineData("  ab  ")]
     public void Name_shorter_than_3_chars_throws(string name)
     {
         var ex = Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
@@ -56,18 +53,18 @@ public class CollectionTests
     public void Adding_51st_item_throws()
     {
         var collection = NewCollection();
-        for (var id = 1; id <= 50; id++) collection.AddItem(id, Now);
+        for (var id = 1; id <= 50; id++) collection.AddItem(id, _now);
 
-        Assert.Throws<DomainException>(() => collection.AddItem(51, Now));
+        Assert.Throws<DomainException>(() => collection.AddItem(51, _now));
     }
 
     [Fact]
     public void Duplicate_quote_id_throws()
     {
         var collection = NewCollection();
-        collection.AddItem(1, Now);
+        collection.AddItem(1, _now);
 
-        Assert.Throws<DomainException>(() => collection.AddItem(1, Now));
+        Assert.Throws<DomainException>(() => collection.AddItem(1, _now));
     }
 
     [Fact]
@@ -82,7 +79,7 @@ public class CollectionTests
     public void Adding_then_removing_leaves_zero_items()
     {
         var collection = NewCollection();
-        collection.AddItem(1, Now);
+        collection.AddItem(1, _now);
 
         collection.RemoveItem(1);
 

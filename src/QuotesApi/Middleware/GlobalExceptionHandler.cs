@@ -4,15 +4,8 @@ using QuotesApi.Models;
 
 namespace QuotesApi.Middleware;
 
-public class GlobalExceptionHandler : IExceptionHandler
+public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
-    private readonly ILogger<GlobalExceptionHandler> _logger;
-
-    public GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
-    {
-        _logger = logger;
-    }
-
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -39,19 +32,17 @@ public class GlobalExceptionHandler : IExceptionHandler
             return true;
         }
 
-        // The client went away: not a server error. Record 499 for logs/metrics.
-        // (Since .NET 8, UseExceptionHandler usually handles this case before we get here.)
+        // Client went away: not a server error, so 499 rather than 500.
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
-            _logger.LogInformation("Request cancelled by client: {Method} {Path}",
+            logger.LogInformation("Request cancelled by client: {Method} {Path}",
                 httpContext.Request.Method, httpContext.Request.Path);
             httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
             return true;
         }
 
-        // Any other OperationCanceledException (e.g. our own timeout) is a real failure: fall through to 500.
-
-        _logger.LogError(exception, "Unhandled exception on {Method} {Path}",
+        // Other cancellations (e.g. our own timeout) are real failures and fall through to 500.
+        logger.LogError(exception, "Unhandled exception on {Method} {Path}",
             httpContext.Request.Method, httpContext.Request.Path);
 
         var problem = new ProblemDetails

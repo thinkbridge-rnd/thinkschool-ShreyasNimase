@@ -4,7 +4,6 @@ using QuotesApi.Data;
 namespace Quotes.Tests.Unit.Data;
 
 // Pins the Day 3 trap where the derived factory hijacked `--context QuoteDbContext`.
-// GetMigrations() reads the migration types from the assembly; nothing connects to a database.
 public class DesignTimeFactoryTests
 {
     [Fact]

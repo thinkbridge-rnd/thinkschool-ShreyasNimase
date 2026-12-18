@@ -1,26 +1,25 @@
 namespace QuotesApi.Models;
 
-// One row per refresh token. The raw token is only ever held by the client;
-// the server keeps its SHA-256 hash, so a database leak gives no usable tokens.
+// Only the SHA-256 hash is stored, so a database leak gives no usable tokens.
 public sealed class RefreshToken
 {
-    private RefreshToken() { }   // used by EF Core
+    private RefreshToken() { }
 
     public int Id { get; private set; }
     public string TokenHash { get; private set; } = "";
     public int UserId { get; private set; }
 
-    // Every token from one login shares a FamilyId, so reuse can revoke the whole chain in one query.
+    // Shared by every token from one login, so reuse can revoke the whole chain.
     public Guid FamilyId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
-    public DateTimeOffset? RevokedAt { get; private set; }        // null = not revoked
-    public string? ReplacedByTokenHash { get; private set; }      // set when rotated; never the raw token
+    public DateTimeOffset? RevokedAt { get; private set; }
+    public string? ReplacedByTokenHash { get; private set; }
 
     public bool IsRevoked => RevokedAt is not null;
 
-    // Revoked AND replaced means it was already used for a refresh. Seeing it again = reuse.
+    // Revoked and replaced means already used for a refresh; seeing it again is reuse.
     public bool WasRotated => ReplacedByTokenHash is not null;
 
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
@@ -49,13 +48,9 @@ public sealed class RefreshToken
         };
     }
 
-    // Logout or chain revocation: no replacement. Revoking twice keeps the first timestamp.
-    public void Revoke(DateTimeOffset now)
-    {
-        RevokedAt ??= now;
-    }
+    // Revoking twice keeps the first timestamp.
+    public void Revoke(DateTimeOffset now) => RevokedAt ??= now;
 
-    // Rotation: this token is used up and points at the one that replaced it.
     public void MarkReplaced(DateTimeOffset now, string replacedByTokenHash)
     {
         if (IsRevoked)

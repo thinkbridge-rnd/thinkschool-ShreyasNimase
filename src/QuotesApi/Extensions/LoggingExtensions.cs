@@ -11,7 +11,7 @@ public static class LoggingExtensions
             ctx.Response.Headers["X-Correlation-ID"] = ctx.TraceIdentifier;
             // Not "TraceId": Serilog already has a built-in TraceId (the W3C trace id).
             using (LogContext.PushProperty("CorrelationId", ctx.TraceIdentifier))
-                await next();   // await inside using: `return next()` would pop the property before async work ends
+                await next();   // awaited so the property isn't popped before async work ends
         });
         return app;
     }

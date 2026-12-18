@@ -8,9 +8,6 @@ using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration;
 
-// Two identical tests: each adds ONE quote and expects exactly ONE in the database.
-// If the database were shared, whichever ran second would see 2 and fail.
-// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
 public abstract class IsolationTests
 {
     protected abstract QuotesApiFactory CreateFactory();

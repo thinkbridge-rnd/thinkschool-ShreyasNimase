@@ -5,10 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Quotes.Tests.Integration.Auth;
 
-// "Policies on every mutating endpoint", checked by a test instead of by memory.
-// The fallback policy already makes a forgotten endpoint safe at runtime (401); this test makes
-// it visible in review: a new MapPost/MapPut/MapDelete without a named policy or an explicit
-// .AllowAnonymous() fails the build and names the route.
+// Fails when a MapPost/MapPut/MapDelete has no named policy or .AllowAnonymous().
 public class EndpointPolicyGuardTests
 {
     [Fact]
@@ -16,7 +13,6 @@ public class EndpointPolicyGuardTests
     {
         await using var factory = TestAuth.CreateFactory();
 
-        // Every endpoint the app mapped (Services starts the host, so mapping has run).
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>()
             .Endpoints.OfType<RouteEndpoint>().ToList();
 

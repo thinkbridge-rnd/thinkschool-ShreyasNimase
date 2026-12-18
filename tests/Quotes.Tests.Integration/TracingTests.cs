@@ -17,16 +17,14 @@ using QuotesApi.Extensions;
 
 namespace Quotes.Tests.Integration;
 
-// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
-// Every test sends its own traceparent and filters by that TraceId: ASP.NET Core's and EF's
-// ActivitySources are process-wide, so this host's exporter also sees spans from tests running in parallel.
+// ActivitySources are process-wide, so each test filters by its own TraceId.
 public abstract class TracingTests
 {
     protected abstract QuotesApiFactory CreateFactory();
 
-    private const string Email = "ada@test.local";
-    private const string Password = "right-pw";
-    private const string EfSourceName = "OpenTelemetry.Instrumentation.EntityFrameworkCore";
+    private const string _email = "ada@test.local";
+    private const string _password = "right-pw";
+    private const string _efSourceName = "OpenTelemetry.Instrumentation.EntityFrameworkCore";
 
     [Fact]
     public async Task Get_Quotes_ProducesServerSpanWithNestedEfSpan()
@@ -44,7 +42,7 @@ public abstract class TracingTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var trace = await WaitForTraceAsync(spans, traceId);
         var server = trace.Single(a => a.Kind == ActivityKind.Server);
-        var ef = trace.Where(a => a.Source.Name == EfSourceName).ToList();
+        var ef = trace.Where(a => a.Source.Name == _efSourceName).ToList();
         ef.Should().NotBeEmpty();
         ef.Should().OnlyContain(a => HasAncestor(a, server, trace));
     }
@@ -56,7 +54,7 @@ public abstract class TracingTests
         var spans = new SpanList();
         await using var factory = CreateFactory();
         await using var traced = WithSpans(factory, spans);
-        var user = await factory.CreateUserAsync(Email, Password);   // same database as `traced`
+        var user = await factory.CreateUserAsync(_email, _password);
         var client = traced.CreateClient();
         var refreshToken = await LoginForRefreshTokenAsync(client);
         var traceId = ActivityTraceId.CreateRandom();
@@ -71,9 +69,9 @@ public abstract class TracingTests
         var rotate = trace.Single(a => a.Source.Name == TelemetryExtensions.SourceName && a.OperationName == "refresh-token.rotate");
         rotate.GetTagItem("user.id").Should().Be(user.Id.ToString());
         rotate.GetTagItem("rotate.outcome").Should().Be("Success");
-        trace.Should().Contain(a => a.Source.Name == EfSourceName && HasAncestor(a, rotate, trace));
+        trace.Should().Contain(a => a.Source.Name == _efSourceName && HasAncestor(a, rotate, trace));
         trace.SelectMany(a => a.TagObjects).Select(t => t.Value?.ToString())
-            .Should().NotContain(v => v != null && (v.Contains(refreshToken) || v.Contains(Email)));
+            .Should().NotContain(v => v != null && (v.Contains(refreshToken) || v.Contains(_email)));
     }
 
     [Fact]
@@ -83,7 +81,7 @@ public abstract class TracingTests
         var spans = new SpanList();
         await using var factory = CreateFactory();
         await using var traced = WithSpans(factory, spans);
-        var user = await factory.CreateUserAsync(Email, Password);   // same database as `traced`
+        var user = await factory.CreateUserAsync(_email, _password);
         var setup = factory.CreateAuthedClient(user);
         var collectionId = await CreateCollectionWithQuotesAsync(setup, quoteCount: 10);
         var traceId = ActivityTraceId.CreateRandom();
@@ -97,7 +95,7 @@ public abstract class TracingTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var trace = await WaitForTraceAsync(spans, traceId);
         // Other live hosts nest duplicate EF spans under ours, so count only the outermost one per command.
-        var ef = trace.Where(a => a.Source.Name == EfSourceName).ToList();
+        var ef = trace.Where(a => a.Source.Name == _efSourceName).ToList();
         var dbCommands = ef.Count(a => ef.All(p => p.SpanId != a.ParentSpanId));
         dbCommands.Should().BeInRange(1, 3);   // 0 would mean no EF spans were seen at all, not a fast query
     }
@@ -154,7 +152,7 @@ public abstract class TracingTests
         await using var factory = CreateFactory();
 
         // Act
-        var services = await RegisteredServicesAsync(factory, otlpEndpoint: null, appInsightsConnection: FakeAppInsightsConnection);
+        var services = await RegisteredServicesAsync(factory, otlpEndpoint: null, appInsightsConnection: _fakeAppInsightsConnection);
 
         // Assert
         services.Should().Contain(d => IsAzureMonitor(d));
@@ -173,10 +171,8 @@ public abstract class TracingTests
         services.Should().NotContain(d => IsAzureMonitor(d));
     }
 
-    // ---- helpers ----
-
     // Well-formed but fake: the .invalid endpoint can never resolve, so nothing reaches Azure.
-    private const string FakeAppInsightsConnection =
+    private const string _fakeAppInsightsConnection =
         "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.invalid/";
 
     private static bool IsAzureMonitor(ServiceDescriptor d) =>
@@ -200,7 +196,7 @@ public abstract class TracingTests
             }
             b.ConfigureTestServices(s => captured = s);
         });
-        _ = app.Services;   // builds the host, which runs the callback above
+        _ = app.Services;
         return captured!;
     }
 
@@ -262,7 +258,7 @@ public abstract class TracingTests
 
     private static async Task<string> LoginForRefreshTokenAsync(HttpClient client)
     {
-        var login = await QuotesApiFactory.LoginAsync(client, Email, Password);
+        var login = await QuotesApiFactory.LoginAsync(client, _email, _password);
         using var json = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
         return json.RootElement.GetProperty("refresh_token").GetString()!;
     }

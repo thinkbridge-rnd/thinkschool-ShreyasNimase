@@ -2,10 +2,10 @@ namespace QuotesApi.Models;
 
 public sealed class Collection
 {
-    private const int MaxItems = 50;
+    private const int _maxItems = 50;
     private readonly List<CollectionItem> _items = [];
 
-    private Collection() { }   // used by EF Core
+    private Collection() { }
 
     public Collection(string? name, string? ownerId)
     {
@@ -24,12 +24,12 @@ public sealed class Collection
     public string OwnerId { get; private set; } = "";
     public IReadOnlyList<CollectionItem> Items => _items.AsReadOnly();
 
-    public void AddItem(int quoteId,DateTimeOffset addedAt)
+    public void AddItem(int quoteId, DateTimeOffset addedAt)
     {
         if (_items.Any(i => i.QuoteId == quoteId))
             throw new DomainException($"Quote {quoteId} is already in this collection.");
-        if (_items.Count >= MaxItems)
-            throw new DomainException($"A collection can hold at most {MaxItems} quotes.");
+        if (_items.Count >= _maxItems)
+            throw new DomainException($"A collection can hold at most {_maxItems} quotes.");
 
         _items.Add(new CollectionItem(quoteId, addedAt.UtcDateTime));
     }

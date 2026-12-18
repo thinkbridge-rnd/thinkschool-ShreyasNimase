@@ -8,10 +8,6 @@ using QuotesApi.Models;
 
 namespace Quotes.Tests.Unit.Configuration;
 
-// The three options interfaces, side by side, against the app's REAL registration (AddJwtAuth):
-// IOptions freezes, IOptionsSnapshot re-reads per scope (request), IOptionsMonitor re-reads live.
-// "appsettings.json changed" is simulated by writing to the config and calling Reload(),
-// which fires the same change token the JSON file watcher fires.
 public class OptionsLifetimeTests
 {
     private static (IConfigurationRoot Root, ServiceProvider Services) Build()
@@ -43,7 +39,7 @@ public class OptionsLifetimeTests
         var (root, services) = Build();
         var options = services.GetRequiredService<IOptions<JwtOptions>>();
         var monitor = services.GetRequiredService<IOptionsMonitor<JwtOptions>>();
-        _ = options.Value;   // IOptions computes once, on first read
+        _ = options.Value;
 
         // Act
         ChangeAccessLifetime(root, "00:05:00");
@@ -58,13 +54,13 @@ public class OptionsLifetimeTests
     {
         // Arrange
         var (root, services) = Build();
-        using var oldScope = services.CreateScope();   // a request that was already running
+        using var oldScope = services.CreateScope();
         var oldSnapshot = oldScope.ServiceProvider.GetRequiredService<IOptionsSnapshot<JwtOptions>>();
         _ = oldSnapshot.Value;
 
         // Act
         ChangeAccessLifetime(root, "00:05:00");
-        using var newScope = services.CreateScope();   // the next request
+        using var newScope = services.CreateScope();
         var newSnapshot = newScope.ServiceProvider.GetRequiredService<IOptionsSnapshot<JwtOptions>>();
 
         // Assert
@@ -102,7 +98,7 @@ public class OptionsLifetimeTests
         // Act
         ChangeAccessLifetime(root, "00:05:00");
 
-        // Assert: same singleton instance, new lifetime
+        // Assert
         sut.CreateTokens(user).ExpiresIn.Should().Be(300);
     }
 
@@ -112,10 +108,9 @@ public class OptionsLifetimeTests
         // Arrange
         var (root, services) = Build();
         var monitor = services.GetRequiredService<IOptionsMonitor<JwtOptions>>();
-        _ = monitor.CurrentValue;   // valid at "startup"
+        _ = monitor.CurrentValue;
 
-        // Act: the monitor rebuilds the value inside the reload callback, so the failure can
-        // surface from Reload() itself; we only care what readers see afterwards.
+        // Act: the failure may surface from Reload() itself; only what readers see afterwards matters
         _ = Record.Exception(() => ChangeAccessLifetime(root, "00:00:00"));
 
         // Assert: validation runs on every rebuild, not only at startup

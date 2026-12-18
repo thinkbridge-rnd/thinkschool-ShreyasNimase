@@ -10,7 +10,6 @@ using QuotesApi.Time;
 
 namespace Quotes.Tests.Integration.Behavior;
 
-
 public class ClockTests
 {
     [Fact]
@@ -24,8 +23,7 @@ public class ClockTests
             services.AddSingleton<IClock>(new FakeClock(fixedNow));
         });
 
-        // POST is locked now, so log in first. The token is minted with the real clock:
-        // a 2030 token would be "not valid yet" today.
+        // Token uses the real clock: a 2030 token would be not valid yet.
         var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "pw-ada");
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =

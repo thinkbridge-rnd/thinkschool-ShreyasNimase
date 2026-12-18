@@ -6,8 +6,6 @@ namespace QuotesApi.Auth;
 
 public static class UserSeeder
 {
-    // Creates one login user from configuration (user-secrets in development).
-    // Safe to run on every startup: it does nothing if the user already exists.
     public static async Task SeedAsync(QuoteDbContext db, IConfiguration config, ILogger logger,
         CancellationToken ct = default)
     {
@@ -28,6 +26,6 @@ public static class UserSeeder
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Seeded login user {Email}.", normalized);   // never log the password
+        logger.LogInformation("Seeded login user {Email}.", normalized);
     }
 }

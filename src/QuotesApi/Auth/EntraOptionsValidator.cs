@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 
 namespace QuotesApi.Auth;
 
-// The "Entra" section rules as a class, so unit tests can call Validate directly.
 public sealed class EntraOptionsValidator : IValidateOptions<EntraOptions>
 {
     public ValidateOptionsResult Validate(string? name, EntraOptions options)

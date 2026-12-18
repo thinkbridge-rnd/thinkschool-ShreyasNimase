@@ -39,7 +39,6 @@ public class JwtOptionsValidatorTests
             Issuer = issuer,
             Audience = audience,
             Key = Convert.ToBase64String(new byte[32]),
-            // [InlineData] only takes constants, so the TimeSpans are built here.
             AccessTokenLifetime = TimeSpan.FromMinutes(accessMinutes),
             RefreshTokenLifetime = TimeSpan.FromDays(refreshDays),
         };
@@ -98,8 +97,8 @@ public class JwtOptionsValidatorTests
     }
 
     [Theory]
-    [InlineData("7.00:00:00")]   // equal to refresh: useless
-    [InlineData("15")]           // the typo: meant 15 minutes, TimeSpan reads 15 DAYS
+    [InlineData("7.00:00:00")]
+    [InlineData("15")]   // typo: meant 15 minutes, TimeSpan reads 15 days
     public void Validate_AccessNotShorterThanRefresh_Fails(string access)
     {
         // Arrange
@@ -108,7 +107,7 @@ public class JwtOptionsValidatorTests
             Issuer = "quotes-api",
             Audience = "quotes-clients",
             Key = Convert.ToBase64String(new byte[32]),
-            AccessTokenLifetime = TimeSpan.Parse(access),   // the same parser the config binder uses
+            AccessTokenLifetime = TimeSpan.Parse(access),
             RefreshTokenLifetime = TimeSpan.FromDays(7),
         };
         var validator = new JwtOptionsValidator();

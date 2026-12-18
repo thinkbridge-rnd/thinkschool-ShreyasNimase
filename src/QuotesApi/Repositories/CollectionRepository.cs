@@ -7,7 +7,7 @@ namespace QuotesApi.Repositories;
 public class CollectionRepository(QuoteDbContext db) : ICollectionRepository
 {
     public Task<Collection?> GetByIdAsync(int id, CancellationToken ct) =>
-        db.Collections.FirstOrDefaultAsync(c => c.Id == id, ct);   // items load automatically
+        db.Collections.FirstOrDefaultAsync(c => c.Id == id, ct);
 
     public async Task AddAsync(Collection collection, CancellationToken ct)
     {
@@ -15,7 +15,6 @@ public class CollectionRepository(QuoteDbContext db) : ICollectionRepository
         await db.SaveChangesAsync(ct);
     }
 
-    // The loaded collection is already tracked, so saving is enough
     public Task UpdateAsync(Collection collection, CancellationToken ct) => db.SaveChangesAsync(ct);
 
     public async Task DeleteAsync(Collection collection, CancellationToken ct)

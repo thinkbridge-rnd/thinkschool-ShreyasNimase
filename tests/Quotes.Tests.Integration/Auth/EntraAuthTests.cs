@@ -18,28 +18,24 @@ namespace Quotes.Tests.Integration.Auth;
 
 public class EntraAuthTests
 {
-    private static readonly CreateQuoteRequest NewQuote = new("Ada", "Hello");
+    private static readonly CreateQuoteRequest _newQuote = new("Ada", "Hello");
 
-    // Stands in for Microsoft's private signing key. A test can't get a real Entra token, and CI
-    // has no network, so the Entra handler is told to trust this key instead of downloading JWKS.
-    private static readonly RsaSecurityKey FakeEntraKey = new(RSA.Create(2048)) { KeyId = "test-entra-key" };
+    // Stands in for Entra's private key: CI has no network to fetch JWKS.
+    private static readonly RsaSecurityKey _fakeEntraKey = new(RSA.Create(2048)) { KeyId = "test-entra-key" };
 
     private static WebApplicationFactory<Program> CreateFactory() =>
         TestAuth.CreateFactory(services =>
             services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
                 .PostConfigure<IOptions<EntraOptions>>((bearer, entra) =>
                 {
-                    // A static "discovery document": same issuer as the real one, but our test key.
                     var config = new OpenIdConnectConfiguration { Issuer = entra.Value.Issuer };
-                    config.SigningKeys.Add(FakeEntraKey);
+                    config.SigningKeys.Add(_fakeEntraKey);
                     bearer.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(config);
                 }));
 
     private static EntraOptions Entra(WebApplicationFactory<Program> factory) =>
         factory.Services.GetRequiredService<IOptions<EntraOptions>>().Value;
 
-    // An access token shaped like an Entra v2 one: iss, aud, oid, scp.
-    // Entra's scp is ONE space-separated string, e.g. "quotes.read quotes.write".
     private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials,
         string scp = Policies.ScopeWrite, bool includeOid = true)
     {
@@ -61,7 +57,7 @@ public class EntraAuthTests
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await client.PostAsJsonAsync("/api/quotes", NewQuote);
+        return await client.PostAsJsonAsync("/api/quotes", _newQuote);
     }
 
     [Fact]
@@ -70,7 +66,7 @@ public class EntraAuthTests
         await using var factory = CreateFactory();
         var entra = Entra(factory);
         var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
-            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256));
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256));
 
         var response = await PostWithToken(factory, token);
 
@@ -85,7 +81,6 @@ public class EntraAuthTests
         var entra = Entra(factory);
 
         // The attack: sign with OUR key (which an insider might hold) but claim to be Entra.
-        // The router sends it to the Entra handler, which only trusts Entra's keys.
         var localKey = new SymmetricSecurityKey(Convert.FromBase64String(TestAuth.Key));
         var forged = MintEntraStyleToken(entra.Issuer, entra.ClientId,
             new SigningCredentials(localKey, SecurityAlgorithms.HmacSha256));
@@ -101,9 +96,8 @@ public class EntraAuthTests
         await using var factory = CreateFactory();
         var entra = Entra(factory);
 
-        // Genuinely signed by "Entra", but meant for a different API (wrong aud).
         var token = MintEntraStyleToken(entra.Issuer, Guid.NewGuid().ToString(),
-            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256));
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256));
 
         var response = await PostWithToken(factory, token);
 
@@ -116,11 +110,10 @@ public class EntraAuthTests
         await using var factory = CreateFactory();
         var entra = Entra(factory);
         var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
-            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256), scp: Policies.ScopeRead);
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256), scp: Policies.ScopeRead);
 
         var response = await PostWithToken(factory, token);
 
-        // Genuine Entra token (authentication passes), but scp lacks quotes.write.
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
@@ -131,7 +124,7 @@ public class EntraAuthTests
         await using var factory = CreateFactory();
         var entra = Entra(factory);
         var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
-            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256), includeOid: false);
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256), includeOid: false);
 
         // Act
         var response = await PostWithToken(factory, token);
@@ -146,7 +139,7 @@ public class EntraAuthTests
         await using var factory = CreateFactory();
         var entra = Entra(factory);
         var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
-            new SigningCredentials(FakeEntraKey, SecurityAlgorithms.RsaSha256),
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256),
             scp: $"{Policies.ScopeRead} {Policies.ScopeWrite}");
 
         var response = await PostWithToken(factory, token);

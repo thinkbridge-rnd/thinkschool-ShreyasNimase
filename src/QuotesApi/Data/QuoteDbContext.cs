@@ -9,8 +9,6 @@ public class QuoteDbContext : DbContext
     {
     }
 
-    // For provider-specific subclasses (SqlServerQuoteDbContext): they pass their own
-    // DbContextOptions<TSubclass>, which is not a DbContextOptions<QuoteDbContext>.
     protected QuoteDbContext(DbContextOptions options) : base(options)
     {
     }
@@ -30,7 +28,7 @@ public class QuoteDbContext : DbContext
             entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
             entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
             entity.Property(q => q.OwnerId).IsRequired();
-            entity.HasQueryFilter(q => !q.IsDeleted);   // deleted quotes are hidden from every query
+            entity.HasQueryFilter(q => !q.IsDeleted);
         });
 
         modelBuilder.Entity<Collection>(entity =>
@@ -41,9 +39,7 @@ public class QuoteDbContext : DbContext
     {
         items.WithOwner().HasForeignKey("CollectionId");
         items.HasKey("CollectionId", nameof(CollectionItem.QuoteId));
-        // QuoteId points at an existing quote; the app sets it. Without this, EF's convention makes
-        // the non-FK int key part database-generated -> IDENTITY on SQL Server, and every insert fails
-        // ("Cannot insert explicit value for identity column"). SQLite never showed it.
+        // Without this, EF makes the int key part IDENTITY on SQL Server and inserts fail.
         items.Property(i => i.QuoteId).ValueGeneratedNever();
     });
 });
@@ -51,21 +47,21 @@ public class QuoteDbContext : DbContext
         modelBuilder.Entity<User>(entity =>
         {
             entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength).IsRequired();
-            entity.HasIndex(u => u.Email).IsUnique();          // one account per email, enforced by the database
+            entity.HasIndex(u => u.Email).IsUnique();
             entity.Property(u => u.PasswordHash).IsRequired();
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>
         {
-            entity.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();   // SHA-256 = 64 hex chars
-            entity.HasIndex(t => t.TokenHash).IsUnique();     // lookup by hash on every refresh
-            entity.HasIndex(t => t.FamilyId);                 // revoke the whole chain in one query
+            entity.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(t => t.TokenHash).IsUnique();
+            entity.HasIndex(t => t.FamilyId);
             entity.Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
 
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(t => t.UserId)
-                .OnDelete(DeleteBehavior.Cascade);            // deleting a user deletes their tokens
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

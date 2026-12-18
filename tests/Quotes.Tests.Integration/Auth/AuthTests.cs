@@ -8,14 +8,14 @@ namespace Quotes.Tests.Integration.Auth;
 
 public class AuthTests
 {
-    private static readonly CreateQuoteRequest NewQuote = new("Ada", "Hello");
+    private static readonly CreateQuoteRequest _newQuote = new("Ada", "Hello");
 
     [Fact]
     public async Task Post_WithoutToken_Returns401_WithBearerChallenge()
     {
         await using var factory = TestAuth.CreateFactory();
 
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/quotes", NewQuote);
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/quotes", _newQuote);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains(response.Headers.WwwAuthenticate, h => h.Scheme == "Bearer");
@@ -85,7 +85,7 @@ public class AuthTests
         Assert.Equal(15 * 60, root.GetProperty("expires_in").GetInt32());
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        var response = await client.PostAsJsonAsync("/api/quotes", NewQuote);
+        var response = await client.PostAsJsonAsync("/api/quotes", _newQuote);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
@@ -96,13 +96,12 @@ public class AuthTests
         await using var factory = TestAuth.CreateFactory();
         var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "right-pw");
 
-        // Issued an hour ago with a 15-minute lifetime, so it expired 45 minutes ago.
         var anHourAgo = new FakeClock(DateTimeOffset.UtcNow.AddHours(-1));
         var expired = TestAuth.MintToken(factory.Services, user, anHourAgo);
 
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", expired);
-        var response = await client.PostAsJsonAsync("/api/quotes", NewQuote);
+        var response = await client.PostAsJsonAsync("/api/quotes", _newQuote);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var challenge = response.Headers.WwwAuthenticate.ToString();
