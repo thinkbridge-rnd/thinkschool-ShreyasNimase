@@ -4,7 +4,6 @@ using Xunit.Abstractions;
 
 namespace Quotes.Tests.Unit.TestDoubles;
 
-// Keeps every log line for asserts and echoes it to xUnit output, so retries show in the test run.
 public sealed class TestOutputLoggerProvider(ITestOutputHelper output) : ILoggerProvider
 {
     public ConcurrentQueue<(string Category, LogLevel Level, string Message)> Entries { get; } = new();

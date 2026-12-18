@@ -2,9 +2,7 @@ using Quotes.Tests.Integration.Infrastructure;
 
 namespace Quotes.Tests.Integration.SqlServer;
 
-// The same suite on a real SQL Server 2022 container. [Collection] makes xUnit hand every class
-// the one shared SqlServerContainerFixture; each test still gets its own database.
-// Needs Docker. Run only these with: dotnet test --filter "Db=SqlServer"
+// Needs Docker.
 
 [Collection(SqlServerCollection.Name), Trait("Db", "SqlServer")]
 public sealed class SqlServerMigrationsTests(SqlServerContainerFixture db) : MigrationsTests

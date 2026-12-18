@@ -4,7 +4,7 @@ namespace Quotes.Tests.Unit.Models;
 
 public class QuoteTests
 {
-    private static readonly DateTime CreatedAt = new(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime _createdAt = new(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     public void Create_ValidInput_ReturnsTrimmedQuoteWithTimestampAndOwner()
@@ -14,14 +14,14 @@ public class QuoteTests
         var text = "  That brain of mine is something more than merely mortal.  ";
 
         // Act
-        var result = Quote.Create(author, text, CreatedAt, "user-1");
+        var result = Quote.Create(author, text, _createdAt, "user-1");
 
         // Assert
         result.Error.Should().BeNull();
         result.Quote.Should().NotBeNull();
         result.Quote!.Author.Should().Be("Ada Lovelace");
         result.Quote.Text.Should().Be("That brain of mine is something more than merely mortal.");
-        result.Quote.CreatedAtUtc.Should().Be(CreatedAt);
+        result.Quote.CreatedAtUtc.Should().Be(_createdAt);
         result.Quote.OwnerId.Should().Be("user-1");
         result.Quote.IsDeleted.Should().BeFalse();
     }
@@ -36,7 +36,7 @@ public class QuoteTests
         var text = "Some text";
 
         // Act
-        var result = Quote.Create(author, text, CreatedAt, "user-1");
+        var result = Quote.Create(author, text, _createdAt, "user-1");
 
         // Assert
         result.Quote.Should().BeNull();
@@ -50,7 +50,7 @@ public class QuoteTests
         var author = new string('a', Quote.MaxAuthorLength + 1);
 
         // Act
-        var result = Quote.Create(author, "Some text", CreatedAt, "user-1");
+        var result = Quote.Create(author, "Some text", _createdAt, "user-1");
 
         // Assert
         result.Quote.Should().BeNull();
@@ -64,7 +64,7 @@ public class QuoteTests
         var author = new string('a', Quote.MaxAuthorLength);
 
         // Act
-        var result = Quote.Create(author, "Some text", CreatedAt, "user-1");
+        var result = Quote.Create(author, "Some text", _createdAt, "user-1");
 
         // Assert
         result.Error.Should().BeNull();
@@ -81,7 +81,7 @@ public class QuoteTests
         var author = "Ada Lovelace";
 
         // Act
-        var result = Quote.Create(author, text, CreatedAt, "user-1");
+        var result = Quote.Create(author, text, _createdAt, "user-1");
 
         // Assert
         result.Quote.Should().BeNull();
@@ -95,7 +95,7 @@ public class QuoteTests
         var text = new string('t', Quote.MaxTextLength + 1);
 
         // Act
-        var result = Quote.Create("Ada Lovelace", text, CreatedAt, "user-1");
+        var result = Quote.Create("Ada Lovelace", text, _createdAt, "user-1");
 
         // Assert
         result.Quote.Should().BeNull();
@@ -113,7 +113,7 @@ public class QuoteTests
         var text = "Some text";
 
         // Act
-        var result = Quote.Create(author, text, CreatedAt, ownerId);
+        var result = Quote.Create(author, text, _createdAt, ownerId);
 
         // Assert
         result.Quote.Should().BeNull();
@@ -128,7 +128,7 @@ public class QuoteTests
         var text = "";
 
         // Act
-        var result = Quote.Create(author, text, CreatedAt, "user-1");
+        var result = Quote.Create(author, text, _createdAt, "user-1");
 
         // Assert
         result.Error.Should().Be("Author must be 1 to 200 characters.");
@@ -138,7 +138,7 @@ public class QuoteTests
     public void Delete_AlreadyDeletedQuote_ThrowsDomainException()
     {
         // Arrange
-        var quote = Quote.Create("Ada Lovelace", "Some text", CreatedAt, "user-1").Quote!;
+        var quote = Quote.Create("Ada Lovelace", "Some text", _createdAt, "user-1").Quote!;
         quote.Delete();
 
         // Act

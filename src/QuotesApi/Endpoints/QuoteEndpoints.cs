@@ -22,7 +22,7 @@ public static class QuoteEndpoints
 
             var quotes = await repo.GetPageAsync(page, size, ct);
             return Results.Ok(quotes.Select(QuoteResponse.From));
-        }).AllowAnonymous();   // reading quotes is public
+        }).AllowAnonymous();
 
         group.MapGet("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
@@ -33,23 +33,25 @@ public static class QuoteEndpoints
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
             IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
         {
-            // The owner comes from the signed token, never from the request body (that could be faked).
+            // Owner comes from the signed token, never the request body.
             var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.UserId);
             if (result.Error is not null)
+            {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    [result.Field!] = [result.Error]   // Field is always set when Error is set (see Quote.Create)
+                    [result.Field!] = [result.Error]   // Field is always set when Error is set
                 });
+            }
 
             var quote = await repo.AddAsync(result.Quote!, ct);
             return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
-        }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
+        }).RequireAuthorization(Policies.CanWriteQuotes);
 
         group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
             return deleted ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization(Policies.CanDeleteOwnQuote);   // only the quote's owner
+        }).RequireAuthorization(Policies.CanDeleteOwnQuote);
 
         return app;
     }

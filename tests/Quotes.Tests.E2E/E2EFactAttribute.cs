@@ -1,7 +1,6 @@
 namespace Quotes.Tests.E2E;
 
-// A [Fact] that is skipped (not failed) when QUOTES_E2E_BASE_URL is not set, so `dotnet test` on a
-// laptop or in the PR job never needs a deployed API. Also tagged Category=E2E for filtering.
+// Skipped, not failed, when QUOTES_E2E_BASE_URL is unset; tagged Category=E2E.
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class E2EFactAttribute : FactAttribute
 {

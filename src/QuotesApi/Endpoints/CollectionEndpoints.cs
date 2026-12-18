@@ -7,7 +7,6 @@ using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
 
-// No OwnerId: the owner is whoever the token says the caller is.
 public record CreateCollectionRequest(string? Name);
 public record AddItemRequest(int QuoteId);
 
@@ -20,11 +19,11 @@ public static class CollectionEndpoints
         group.MapPost("/", async (CreateCollectionRequest request, ICollectionRepository repo,
             ClaimsPrincipal user, CancellationToken ct) =>
         {
-            // The owner comes from the signed token, never from the request body (that could be faked).
+            // Owner comes from the signed token, never the request body.
             var collection = new Collection(request.Name, user.UserId);
             await repo.AddAsync(collection, ct);
             return Results.Created($"/api/collections/{collection.Id}", collection);
-        }).RequireAuthorization(Policies.CanWriteQuotes);   // token must grant quotes.write
+        }).RequireAuthorization(Policies.CanWriteQuotes);
 
         group.MapGet("/{id:int}", async (int id, ICollectionRepository repo, IQuoteRepository quotes,
             CancellationToken ct) =>
@@ -33,7 +32,7 @@ public static class CollectionEndpoints
             if (collection is null) return Results.NotFound();
 
             var items = collection.Items.OrderBy(i => i.AddedAt).ToList();   // the database returns items in no fixed order
-            var byId = (await quotes.GetByIdsAsync(items.Select(i => i.QuoteId).ToList(), ct))
+            var byId = (await quotes.GetByIdsAsync([.. items.Select(i => i.QuoteId)], ct))
                 .ToDictionary(q => q.Id);
 
             var result = items
@@ -54,7 +53,7 @@ public static class CollectionEndpoints
             collection.AddItem(request.QuoteId, clock.UtcNow);
             await repo.UpdateAsync(collection, ct);
             return Results.Ok(collection);
-        }).RequireAuthorization(Policies.CanEditOwnCollection);   // write scope + owner only
+        }).RequireAuthorization(Policies.CanEditOwnCollection);
 
         group.MapDelete("/{id:int}/items/{quoteId:int}", async (int id, int quoteId,
             ICollectionRepository repo, CancellationToken ct) =>
@@ -65,7 +64,7 @@ public static class CollectionEndpoints
 
             await repo.UpdateAsync(collection, ct);
             return Results.NoContent();
-        }).RequireAuthorization(Policies.CanEditOwnCollection);   // write scope + owner only
+        }).RequireAuthorization(Policies.CanEditOwnCollection);
 
         return app;
     }

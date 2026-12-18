@@ -4,11 +4,11 @@ public sealed class User
 {
     public const int MaxEmailLength = 256;
 
-    private User() { }   // used by EF Core
+    private User() { }
 
     public int Id { get; private set; }
-    public string Email { get; private set; } = "";          // always stored trimmed + lower-case
-    public string PasswordHash { get; private set; } = "";   // BCrypt hash, never the plain password
+    public string Email { get; private set; } = "";
+    public string PasswordHash { get; private set; } = "";
 
     public static User Create(string? email, string? passwordHash)
     {
@@ -24,6 +24,6 @@ public sealed class User
         return new User { Email = normalized, PasswordHash = passwordHash };
     }
 
-    // Login must look users up with the same rule, so it lives here in one place.
+    // Shared with login so lookups use the same rule as storage.
     public static string NormalizeEmail(string? email) => email?.Trim().ToLowerInvariant() ?? "";
 }

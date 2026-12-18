@@ -13,10 +13,10 @@ namespace Quotes.Tests.Unit.Extensions;
 
 public class ResilienceExtensionsTests(ITestOutputHelper output)
 {
-    private const string MetadataUrl = "https://login.example.test/tenant/v2.0/.well-known/openid-configuration";
+    private const string _metadataUrl = "https://login.example.test/tenant/v2.0/.well-known/openid-configuration";
 
     // 10 ms base delay so retries take milliseconds; placeholder GUIDs, not a real tenant.
-    private static readonly IConfiguration Config = new ConfigurationBuilder()
+    private static readonly IConfiguration _config = new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Resilience:RetryBaseDelay"] = "00:00:00.010",
@@ -35,7 +35,7 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
 
         // Act
-        using var response = await client.GetAsync(MetadataUrl);
+        using var response = await client.GetAsync(_metadataUrl);
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -53,11 +53,11 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
 
         // Act
-        using var response = await client.GetAsync(MetadataUrl);
+        using var response = await client.GetAsync(_metadataUrl);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);   // final failure reaches the caller
-        handler.Calls.Should().Be(4);                                          // 1 try + 3 retries
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        handler.Calls.Should().Be(4);
         RetryWarnings(logs).Should().HaveCount(3);
     }
 
@@ -75,7 +75,7 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
 
         // Act
-        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), MetadataUrl));
+        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), _metadataUrl));
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
@@ -90,12 +90,12 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
         var logs = new TestOutputLoggerProvider(output);
         var services = BuildServices(handler, logs);
-        services.AddJwtAuth(Config);
+        services.AddJwtAuth(_config);
         using var sp = services.BuildServiceProvider();
 
         // Act
         var bearer = sp.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get(AuthSchemes.Entra);
-        using var response = await bearer.Backchannel.GetAsync(MetadataUrl);
+        using var response = await bearer.Backchannel.GetAsync(_metadataUrl);
 
         // Assert
         bearer.Backchannel.Should().NotBeNull();
@@ -108,9 +108,9 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
     {
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(logs));
-        services.AddResilientHttpClients(Config);
+        services.AddResilientHttpClients(_config);
         services.AddHttpClient(ResilienceExtensions.EntraBackchannel)
-            .ConfigurePrimaryHttpMessageHandler(() => handler);   // fake network: no real call leaves the test
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
         return services;
     }
 

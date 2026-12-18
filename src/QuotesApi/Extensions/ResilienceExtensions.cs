@@ -22,7 +22,7 @@ public static class ResilienceExtensions
                 var o = ctx.ServiceProvider.GetRequiredService<IOptions<ResilienceOptions>>().Value;
                 var log = ctx.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("QuotesApi.Resilience");
 
-                // Polly runs outermost first: total timeout first, per-attempt timeout last (lesson order would make 10 s per attempt).
+                // Polly runs outermost first: total timeout first, per-attempt timeout last.
                 b.AddTimeout(o.TotalTimeout)
                  .AddRetry(Idempotent(new HttpRetryStrategyOptions
                  {
@@ -69,9 +69,7 @@ public static class ResilienceExtensions
         return services;
     }
 
-    // Retrying POST/PUT/PATCH/DELETE could repeat a side effect (e.g. create a record twice), so only
-    // idempotent calls (GET, HEAD, OPTIONS, TRACE) are retried. Today this client only downloads Entra
-    // metadata (GETs); this keeps it safe if someone reuses the client for a write.
+    // Retrying unsafe methods could repeat a side effect, so only idempotent calls are retried.
     private static HttpRetryStrategyOptions Idempotent(HttpRetryStrategyOptions options)
     {
         options.DisableForUnsafeHttpMethods();

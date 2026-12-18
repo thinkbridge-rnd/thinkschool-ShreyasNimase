@@ -9,11 +9,9 @@ using QuotesApi.Data;
 
 namespace Quotes.Tests.Integration.Infrastructure;
 
-// The piece 6 database: in-memory SQLite. Fast and needs no Docker, but it is not SQL Server.
 public sealed class SqliteQuotesApiFactory : QuotesApiFactory
 {
-    // An in-memory SQLite database exists only while a connection to it is open. We open one here
-    // and keep it open for the factory's lifetime; every DbContext in the app reuses it.
+    // In-memory SQLite lives only while a connection is open, so one is kept open for the factory's lifetime.
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
     public SqliteQuotesApiFactory()
@@ -23,19 +21,15 @@ public sealed class SqliteQuotesApiFactory : QuotesApiFactory
 
     protected override void ConfigureDatabase(IWebHostBuilder builder)
     {
-        // Runs AFTER Program.cs registered its services, so we remove the real ones and add ours.
         builder.ConfigureTestServices(services =>
         {
-            // Both must go. Since EF Core 9, AddDbContext also registers an
-            // IDbContextOptionsConfiguration<T>; if it stays, the app's UseSqlite("quotes.db")
-            // is applied too and the tests silently hit the real file.
+            // Remove IDbContextOptionsConfiguration<T> too (EF Core 9+), or the real quotes.db is used.
             services.RemoveAll<DbContextOptions<QuoteDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<QuoteDbContext>>();
             services.AddDbContext<QuoteDbContext>(o => o.UseSqlite(_connection));
         });
     }
 
-    // Close the connection last: that is what deletes the in-memory database.
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);

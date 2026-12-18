@@ -3,33 +3,21 @@ using QuotesApi.Repositories;
 
 namespace QuotesApi.Auth;
 
-// Decides CollectionOwnerRequirement. Same shape as QuoteOwnerHandler: resolved from DI
-// (registered scoped in AuthExtensions) so it can use the repository.
-public sealed class CollectionOwnerHandler : AuthorizationHandler<CollectionOwnerRequirement>
+public sealed class CollectionOwnerHandler(ICollectionRepository collections) : AuthorizationHandler<CollectionOwnerRequirement>
 {
-    private readonly ICollectionRepository _collections;
-
-    public CollectionOwnerHandler(ICollectionRepository collections)
-    {
-        _collections = collections;
-    }
-
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context, CollectionOwnerRequirement requirement)
     {
-        // Fail closed: every early "return" without Succeed means the policy fails -> 403.
-
-        // For endpoint policies (.RequireAuthorization("...")), the resource is the HttpContext.
+        // Fail closed: any early return without Succeed means 403.
         if (context.Resource is not HttpContext http)
             return;
 
         if (!int.TryParse(http.GetRouteValue("id")?.ToString(), out var id))
             return;
 
-        var collection = await _collections.GetByIdAsync(id, http.RequestAborted);
+        var collection = await collections.GetByIdAsync(id, http.RequestAborted);
 
-        // Missing collection: let it through so the endpoint answers 404.
-        // Saying 403 here would wrongly suggest it exists but belongs to someone else.
+        // Missing collection: let it through so the endpoint answers 404, not a misleading 403.
         if (collection is null)
         {
             context.Succeed(requirement);

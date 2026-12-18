@@ -20,14 +20,14 @@ public sealed class MutableClock(DateTimeOffset now) : IClock
 
 public class RefreshTokenEndpointTests
 {
-    private const string Email = "ada@test.local";
-    private const string Password = "right-pw";
+    private const string _email = "ada@test.local";
+    private const string _password = "right-pw";
 
     [Fact]
     public async Task Refresh_ReturnsNewPair_ThatWorks()
     {
         await using var factory = TestAuth.CreateFactory();
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
         var (_, r1) = await LoginAsync(client);
 
@@ -35,9 +35,8 @@ public class RefreshTokenEndpointTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var (access2, r2) = await ReadPairAsync(response);
-        Assert.NotEqual(r1, r2);   // rotated: a brand-new refresh token
+        Assert.NotEqual(r1, r2);
 
-        // The new access token really works on a locked endpoint.
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access2);
         var post = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
         Assert.Equal(HttpStatusCode.Created, post.StatusCode);
@@ -47,49 +46,41 @@ public class RefreshTokenEndpointTests
     public async Task Refresh_ReusedToken_RevokesWholeChain()
     {
         await using var factory = TestAuth.CreateFactory();
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
 
-        // login -> R1, then the real user refreshes: R1 -> R2.
         var (_, r1) = await LoginAsync(client);
         var (_, r2) = await ReadPairAsync(await RefreshAsync(client, r1));
 
-        // An attacker replays the stolen R1. It was already replaced, so this is reuse.
         var replay = await RefreshAsync(client, r1);
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
 
-        // The chain is dead: even the newest token, R2, no longer works. Everyone must log in again.
         var afterReuse = await RefreshAsync(client, r2);
         Assert.Equal(HttpStatusCode.Unauthorized, afterReuse.StatusCode);
 
-        // And in the database, every token of the family is revoked.
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
         var r2Hash = RefreshTokenService.Hash(r2);
         var familyId = (await db.RefreshTokens.SingleAsync(t => t.TokenHash == r2Hash)).FamilyId;
         var family = await db.RefreshTokens.Where(t => t.FamilyId == familyId).ToListAsync();
 
-        Assert.Equal(2, family.Count);                          // R1 and R2
+        Assert.Equal(2, family.Count);
         Assert.All(family, t => Assert.NotNull(t.RevokedAt));
     }
 
-    // Documents a KNOWN LIMIT, not a bug to fix here. Revoking a refresh chain stops new access
-    // tokens, but an access token already issued is a self-contained signed JWT: the API checks its
-    // signature and exp, never the database. So it keeps working until it expires (<= 15 min).
-    // Closing this gap would need short lifetimes, a deny-list checked per request, or introspection.
+    // Known limit: an already-issued access token stays valid until exp after revocation.
     [Fact]
     public async Task AccessToken_StillWorks_AfterItsChainIsRevoked_UntilExpiry()
     {
         await using var factory = TestAuth.CreateFactory();
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
 
         var (access1, r1) = await LoginAsync(client);
-        await RefreshAsync(client, r1);                       // R1 -> R2
-        var replay = await RefreshAsync(client, r1);          // reuse: whole chain revoked
+        await RefreshAsync(client, r1);
+        var replay = await RefreshAsync(client, r1);
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
 
-        // The access token from the revoked chain is still accepted.
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access1);
         var post = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
         Assert.Equal(HttpStatusCode.Created, post.StatusCode);
@@ -99,14 +90,14 @@ public class RefreshTokenEndpointTests
     public async Task Refresh_ReuseInOneFamily_DoesNotTouchOtherLogins()
     {
         await using var factory = TestAuth.CreateFactory();
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
 
-        var (_, phone) = await LoginAsync(client);     // family A
-        var (_, laptop) = await LoginAsync(client);    // family B
+        var (_, phone) = await LoginAsync(client);
+        var (_, laptop) = await LoginAsync(client);
 
-        await RefreshAsync(client, phone);             // phone: A1 -> A2
-        await RefreshAsync(client, phone);             // replay A1: kills family A only
+        await RefreshAsync(client, phone);
+        await RefreshAsync(client, phone);
 
         var laptopRefresh = await RefreshAsync(client, laptop);
         Assert.Equal(HttpStatusCode.OK, laptopRefresh.StatusCode);
@@ -116,7 +107,7 @@ public class RefreshTokenEndpointTests
     public async Task Logout_ThenRefresh_Returns401()
     {
         await using var factory = TestAuth.CreateFactory();
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
         var (_, r1) = await LoginAsync(client);
 
@@ -136,7 +127,7 @@ public class RefreshTokenEndpointTests
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(clock);
         });
-        await TestAuth.AddUserAsync(factory.Services, Email, Password);
+        await TestAuth.AddUserAsync(factory.Services, _email, _password);
         var client = factory.CreateClient();
         var (_, r1) = await LoginAsync(client);
 
@@ -166,11 +157,9 @@ public class RefreshTokenEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // ---- helpers ----
-
     private static async Task<(string Access, string Refresh)> LoginAsync(HttpClient client)
     {
-        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(Email, Password));
+        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(_email, _password));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await ReadPairAsync(response);
     }
@@ -178,7 +167,6 @@ public class RefreshTokenEndpointTests
     private static Task<HttpResponseMessage> RefreshAsync(HttpClient client, string? refreshToken) =>
         client.PostAsJsonAsync("/api/auth/refresh", new RefreshRequest(refreshToken));
 
-    // Read the raw snake_case JSON, like AuthTests does, so the wire contract is what's tested.
     private static async Task<(string Access, string Refresh)> ReadPairAsync(HttpResponseMessage response)
     {
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

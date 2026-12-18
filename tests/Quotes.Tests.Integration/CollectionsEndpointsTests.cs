@@ -8,18 +8,17 @@ using QuotesApi.Endpoints;
 
 namespace Quotes.Tests.Integration;
 
-// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
 public abstract class CollectionsEndpointsTests
 {
     protected abstract QuotesApiFactory CreateFactory();
 
-    private const string Password = "test-password";
+    private const string _password = "test-password";
 
     [Fact]
     public async Task AddItem_ExistingAndMissingQuote_Returns200Then404()
     {
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
         var quoteId = await CreateQuoteAsync(client);
 
@@ -39,7 +38,7 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
 
         // Act
@@ -57,8 +56,8 @@ public abstract class CollectionsEndpointsTests
     public async Task AddItem_NotTheOwner_Returns403()
     {
         await using var factory = CreateFactory();
-        var owner = await factory.CreateUserAsync("ada@test.local", Password);
-        var other = await factory.CreateUserAsync("bob@test.local", Password);
+        var owner = await factory.CreateUserAsync("ada@test.local", _password);
+        var other = await factory.CreateUserAsync("bob@test.local", _password);
         var ownerClient = factory.CreateAuthedClient(owner);
         var quoteId = await CreateQuoteAsync(ownerClient);
         var create = await ownerClient.PostAsJsonAsync("/api/collections", new CreateCollectionRequest("Favourites"));
@@ -75,7 +74,7 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
         var first = await CreateQuoteAsync(client, "First");
         var second = await CreateQuoteAsync(client, "Second");
@@ -105,7 +104,7 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(user));
         var readOnly = factory.CreateAuthedClient(user, Policies.ScopeRead);
 
@@ -123,7 +122,7 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var user = await factory.CreateUserAsync("ada@test.local", Password);
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
 
         // Act
@@ -138,8 +137,8 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var owner = await factory.CreateUserAsync("ada@test.local", Password);
-        var other = await factory.CreateUserAsync("bob@test.local", Password);
+        var owner = await factory.CreateUserAsync("ada@test.local", _password);
+        var other = await factory.CreateUserAsync("bob@test.local", _password);
         var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(owner));
 
         // Act
@@ -154,7 +153,7 @@ public abstract class CollectionsEndpointsTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var owner = await factory.CreateUserAsync("ada@test.local", Password);
+        var owner = await factory.CreateUserAsync("ada@test.local", _password);
         var collectionId = await CreateCollectionAsync(factory.CreateAuthedClient(owner));
 
         // Act

@@ -10,11 +10,9 @@ using QuotesApi.Models;
 
 namespace Quotes.Tests.Integration.Auth;
 
-// Same idea as AuthorizationTests, for /api/collections:
-// no token -> 401, wrong scope or not the owner -> 403, owner with quotes.write -> 2xx.
 public class CollectionAuthorizationTests
 {
-    private static readonly CreateCollectionRequest NewCollection = new("Favourites");
+    private static readonly CreateCollectionRequest _newCollection = new("Favourites");
 
     private static HttpClient ClientWithToken(WebApplicationFactory<Program> factory, string token)
     {
@@ -26,10 +24,9 @@ public class CollectionAuthorizationTests
     private static HttpClient ClientFor(WebApplicationFactory<Program> factory, User user) =>
         ClientWithToken(factory, TestAuth.MintToken(factory.Services, user));
 
-    // Creates a collection as this user and returns its id from Location ("/api/collections/{id}").
     private static async Task<int> CreateCollectionAs(WebApplicationFactory<Program> factory, User user)
     {
-        var response = await ClientFor(factory, user).PostAsJsonAsync("/api/collections", NewCollection);
+        var response = await ClientFor(factory, user).PostAsJsonAsync("/api/collections", _newCollection);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return int.Parse(response.Headers.Location!.OriginalString.Split('/').Last());
     }
@@ -42,14 +39,12 @@ public class CollectionAuthorizationTests
         return int.Parse(response.Headers.Location!.OriginalString.Split('/').Last());
     }
 
-    // ---- POST /api/collections: can-write-quotes ----
-
     [Fact]
     public async Task CreateCollection_WithoutToken_Returns401()
     {
         await using var factory = TestAuth.CreateFactory();
 
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/collections", NewCollection);
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/collections", _newCollection);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -61,9 +56,8 @@ public class CollectionAuthorizationTests
         var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "pw");
         var token = TestAuth.MintTokenWithScopes(factory.Services, user, Policies.ScopeRead);
 
-        var response = await ClientWithToken(factory, token).PostAsJsonAsync("/api/collections", NewCollection);
+        var response = await ClientWithToken(factory, token).PostAsJsonAsync("/api/collections", _newCollection);
 
-        // Logged in (not 401), but the token doesn't grant quotes.write.
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
@@ -73,7 +67,7 @@ public class CollectionAuthorizationTests
         await using var factory = TestAuth.CreateFactory();
         var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "pw");
 
-        var response = await ClientFor(factory, user).PostAsJsonAsync("/api/collections", NewCollection);
+        var response = await ClientFor(factory, user).PostAsJsonAsync("/api/collections", _newCollection);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
@@ -81,8 +75,6 @@ public class CollectionAuthorizationTests
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(user.Id.ToString(), json.RootElement.GetProperty("ownerId").GetString());
     }
-
-    // ---- POST/DELETE /api/collections/{id}/items: can-edit-own-collection ----
 
     [Fact]
     public async Task AddItem_ToSomeoneElsesCollection_Returns403()
@@ -93,7 +85,6 @@ public class CollectionAuthorizationTests
         var collectionId = await CreateCollectionAs(factory, ada);
         var quoteId = await CreateQuoteAs(factory, bob);
 
-        // Bob is logged in and HAS quotes.write, but he doesn't own Ada's collection.
         var response = await ClientFor(factory, bob)
             .PostAsJsonAsync($"/api/collections/{collectionId}/items", new AddItemRequest(quoteId));
 

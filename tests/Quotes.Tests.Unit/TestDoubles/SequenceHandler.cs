@@ -2,7 +2,6 @@ using System.Net;
 
 namespace Quotes.Tests.Unit.TestDoubles;
 
-// Fake network: returns the given status codes in order, then repeats the last; counts calls.
 public sealed class SequenceHandler(params HttpStatusCode[] statuses) : HttpMessageHandler
 {
     private int _calls;

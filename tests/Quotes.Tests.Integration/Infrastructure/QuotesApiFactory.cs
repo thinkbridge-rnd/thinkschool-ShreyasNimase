@@ -17,24 +17,13 @@ using QuotesApi.Time;
 
 namespace Quotes.Tests.Integration.Infrastructure;
 
-// Boots the REAL app in memory (TestServer: no port, no network). Only two things are swapped:
-// the database and IClock (a fake). Routing, auth, policies, model binding, EF Core, migrations
-// and ProblemDetails all stay real.
-//
-// This base holds everything that does not depend on the database. The subclasses pick it:
-//   SqliteQuotesApiFactory    - in-memory SQLite, fast, no Docker
-//   SqlServerQuotesApiFactory - a fresh database on the shared SQL Server 2022 container
-// Either way: one factory = one database. Every test creates its own factory, so no test can see
-// another test's rows.
 public abstract class QuotesApiFactory : WebApplicationFactory<Program>
 {
     // Fixed 256-bit test key, so tests never depend on anyone's user-secrets (CI has none).
     public static readonly string TestJwtKey =
         Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
 
-    // Starts at the REAL current time, captured once. TokenService stamps iat/exp from IClock, but
-    // JwtBearer validates exp/nbf against real time: a clock far from "now" would make every token
-    // look expired (or not yet valid) -> 401. Whole seconds, because JWT times are whole seconds.
+    // Real current time: JwtBearer validates exp/nbf against real time, so a far-off clock gives 401.
     public FakeClock Clock { get; } = new(TruncateToSeconds(DateTimeOffset.UtcNow));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -44,7 +33,6 @@ public abstract class QuotesApiFactory : WebApplicationFactory<Program>
 
         ConfigureDatabase(builder);
 
-        // Runs AFTER Program.cs registered its services, so we remove the real one and add ours.
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IClock>();
@@ -52,10 +40,7 @@ public abstract class QuotesApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    // Each subclass points the app at its own, empty database.
     protected abstract void ConfigureDatabase(IWebHostBuilder builder);
-
-    // ---- helpers ----
 
     public async Task<User> CreateUserAsync(string email, string password)
     {
@@ -69,9 +54,6 @@ public abstract class QuotesApiFactory : WebApplicationFactory<Program>
         return user;
     }
 
-    // A client that sends a Bearer token for this user.
-    // No scopes given: the app's own TokenService mints it (read + write, like a real login).
-    // Scopes given: a valid token carrying ONLY those scopes, e.g. read-only -> 403 on writes.
     public HttpClient CreateAuthedClient(User user, params string[]? scopes)
     {
         var token = scopes is null || scopes.Length == 0

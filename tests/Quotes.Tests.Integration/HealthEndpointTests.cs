@@ -3,7 +3,6 @@ using Quotes.Tests.Integration.Infrastructure;
 
 namespace Quotes.Tests.Integration;
 
-// Abstract: Sqlite/ and SqlServer/ subclasses run these same tests on each database.
 public abstract class HealthEndpointTests
 {
     protected abstract QuotesApiFactory CreateFactory();
@@ -13,7 +12,7 @@ public abstract class HealthEndpointTests
     {
         // Arrange
         await using var factory = CreateFactory();
-        var client = factory.CreateClient();   // no Bearer token, like a container probe
+        var client = factory.CreateClient();
 
         // Act
         var response = await client.GetAsync("/health");

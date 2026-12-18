@@ -14,7 +14,6 @@ using QuotesApi.Repositories;
 
 namespace Quotes.Tests.Integration.Behavior;
 
-// Gate: signals "the request is inside the repository", then waits until the token is cancelled.
 public sealed class BlockingCollectionRepository(ICollectionRepository inner, TaskCompletionSource started)
     : ICollectionRepository
 {
@@ -22,7 +21,7 @@ public sealed class BlockingCollectionRepository(ICollectionRepository inner, Ta
     {
         started.TrySetResult();
         await Task.Delay(Timeout.Infinite, ct);   // only cancellation gets us out
-        await inner.AddAsync(collection, ct);     // never reached when cancelled
+        await inner.AddAsync(collection, ct);
     }
 
     public Task<Collection?> GetByIdAsync(int id, CancellationToken ct) => inner.GetByIdAsync(id, ct);
@@ -30,7 +29,6 @@ public sealed class BlockingCollectionRepository(ICollectionRepository inner, Ta
     public Task DeleteAsync(Collection collection, CancellationToken ct) => inner.DeleteAsync(collection, ct);
 }
 
-// Records the final status code the server set, after every other middleware has run.
 public sealed class StatusCaptureFilter(TaskCompletionSource<int> status) : IStartupFilter
 {
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
@@ -46,7 +44,7 @@ public sealed class StatusCaptureFilter(TaskCompletionSource<int> status) : ISta
 
 public class CancellationTests
 {
-    private static readonly TimeSpan Timeout5s = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout5s = TimeSpan.FromSeconds(5);
 
     [Fact]
     public async Task CreateCollection_ClientCancels_Returns499AndNothingSaved()
@@ -54,8 +52,7 @@ public class CancellationTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var status = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // TestAuth.CreateFactory sets the DB path AND the test signing key, so this test no
-        // longer depends on local user-secrets (CI has none: ValidateOnStart would throw).
+        // TestAuth.CreateFactory sets the signing key, so CI (no user-secrets) doesn't fail ValidateOnStart.
         await using var factory = TestAuth.CreateFactory(services =>
         {
             services.RemoveAll<ICollectionRepository>();
@@ -64,25 +61,22 @@ public class CancellationTests
             services.AddSingleton<IStartupFilter>(new StatusCaptureFilter(status));
         });
 
-        // POST /api/collections now needs a token with quotes.write; without one we'd get a 401
-        // before ever reaching the repository, and this test would hang on "started".
+        // Without a token the request 401s before reaching the repository and the test would hang.
         var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "pw");
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", TestAuth.MintToken(factory.Services, user));
         using var cts = new CancellationTokenSource();
 
-        // Start the request but don't await it yet.
         var call = client.PostAsJsonAsync("/api/collections",
             new CreateCollectionRequest("Favourites"), cts.Token);
 
-        // The request is now parked inside the repository.
-        await started.Task.WaitAsync(Timeout5s);
+        await started.Task.WaitAsync(_timeout5s);
 
-        cts.Cancel();   // the "client disconnects"
+        cts.Cancel();
 
-        // Every await has a timeout, so a broken cancellation chain fails fast instead of hanging.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(Timeout5s));
-        Assert.Equal(StatusCodes.Status499ClientClosedRequest, await status.Task.WaitAsync(Timeout5s));
+        // Timeouts so a broken cancellation chain fails fast instead of hanging.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(_timeout5s));
+        Assert.Equal(StatusCodes.Status499ClientClosedRequest, await status.Task.WaitAsync(_timeout5s));
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
