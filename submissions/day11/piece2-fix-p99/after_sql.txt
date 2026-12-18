@@ -1,0 +1,23 @@
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (312ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+      SELECT TOP(@p) [p].[AuthorId], [p].[Name], (
+          SELECT COUNT(*)
+          FROM [PerfQuotes] AS [p0]
+          WHERE [p0].[AuthorId] = [p].[AuthorId]), (
+          SELECT TOP(1) [p1].[Text]
+          FROM [PerfQuotes] AS [p1]
+          WHERE [p1].[AuthorId] = [p].[AuthorId]
+          ORDER BY [p1].[CreatedAt] DESC)
+      FROM [PerfAuthors] AS [p]
+      ORDER BY [p].[AuthorId]
+Executed DbCommand (312ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT TOP(@p) [p].[AuthorId], [p].[Name], (
+    SELECT COUNT(*)
+    FROM [PerfQuotes] AS [p0]
+    WHERE [p0].[AuthorId] = [p].[AuthorId]), (
+    SELECT TOP(1) [p1].[Text]
+    FROM [PerfQuotes] AS [p1]
+    WHERE [p1].[AuthorId] = [p].[AuthorId]
+    ORDER BY [p1].[CreatedAt] DESC)
+FROM [PerfAuthors] AS [p]
+ORDER BY [p].[AuthorId]

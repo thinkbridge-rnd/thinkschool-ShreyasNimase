@@ -1,0 +1,42 @@
+Day 11 piece2: N+1 fixed, NO index yet
+Request: GET /api/perf/authors-slow?take=100
+Result: HTTP 500 Internal Server Error (SQL command timeout)
+
+The N+1 is fixed (one SQL statement instead of 101), but PerfQuotes has no index on
+AuthorId, so each sub-select scans the whole table for every author. The statement ran
+for 30,137 ms and hit EF Core's default command timeout of 30 s, so no k6 run was possible.
+
+--- EF Core log ---
+fail: Microsoft.EntityFrameworkCore.Database.Command[20102]
+      Failed executing DbCommand (30,137ms) [Parameters=[@p='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+      SELECT TOP(@p) [p].[AuthorId], [p].[Name], (
+          SELECT COUNT(*)
+          FROM [PerfQuotes] AS [p0]
+          WHERE [p0].[AuthorId] = [p].[AuthorId]), (
+          SELECT TOP(1) [p1].[Text]
+          FROM [PerfQuotes] AS [p1]
+          WHERE [p1].[AuthorId] = [p].[AuthorId]
+          ORDER BY [p1].[CreatedAt] DESC)
+      FROM [PerfAuthors] AS [p]
+      ORDER BY [p].[AuthorId]
+
+fail: Microsoft.EntityFrameworkCore.Query[10100]
+      An exception occurred while iterating over the results of a query for context type 'PerfDbContext'.
+      Microsoft.Data.SqlClient.SqlException (0x80131904): Execution Timeout Expired.
+      The timeout period elapsed prior to completion of the operation or the server is not responding.
+       ---> System.ComponentModel.Win32Exception (258): The wait operation timed out.
+      Error Number:-2,State:0,Class:11
+
+fail: Microsoft.AspNetCore.Server.Kestrel[13]
+      Request id "0HNQSTD23RH55:00000001": An unhandled exception was thrown by the application.
+      Microsoft.Data.SqlClient.SqlException (0x80131904): Execution Timeout Expired.
+         at Program.<>c.<<<Main>$>b__0_1>d.MoveNext() in ...\piece2-fix-p99\SlowApi\Program.cs:line 30
+
+--- Client side ---
+curl "http://localhost:5080/api/perf/authors-slow?take=100"
+curl : The remote server returned an error: (500) Internal Server Error.
+
+--- Conclusion ---
+Fixing the N+1 alone is not enough. Without an index, the single query is slower than
+the original 101 queries and times out at take=100. The index on PerfQuotes(AuthorId) is
+required, so the next step is to add it and rerun the same k6 load.
