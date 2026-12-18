@@ -1,0 +1,1 @@
+﻿"  |--Clustered Index Scan(OBJECT:([QuotesDb].[dbo].[PerfQuotes].[PK__PerfQuot__AF9688C1F5E31EFF] AS [q]), WHERE:([QuotesDb].[dbo].[PerfQuotes].[AuthorId] as [q].[AuthorId]=[@p]))"
