@@ -1,0 +1,142 @@
+
+DAY 12 - PIECE 2
+PHASE 6 - APPLICATION-LEVEL BENCHMARK
+
+Environment:
+  Build Configuration: Release
+  SQL Logging: Disabled
+  Database: QuotesDb
+  Load Author ID: 5
+  Load Dataset: 20,000 quotes
+  Warm-up: 100 calls per benchmark
+
+========================================
+A. LOAD AUTHOR - ID 5
+========================================
+
+Measured calls per variant: 500
+
+EF CORE
+  Mean: 21.5646 ms
+  p50: 18.1078 ms
+  p95: 30.7587 ms
+  p99: 84.1559 ms
+  Max: 145.3238 ms
+  Allocated bytes/call: 127406
+
+DAPPER - SAME AS EF SQL
+  Mean: 17.1853 ms
+  p50: 14.8557 ms
+  p95: 29.2265 ms
+  p99: 36.4844 ms
+  Max: 62.1691 ms
+  Allocated bytes/call: 8011
+
+DAPPER - TUNED SQL
+  Mean: 12.1379 ms
+  p50: 10.4905 ms
+  p95: 21.0525 ms
+  p99: 25.5127 ms
+  Max: 33.0686 ms
+  Allocated bytes/call: 8014
+
+
+========================================
+B. SMALL AUTHOR - ID 1
+========================================
+
+Measured calls per variant: 1000
+
+EF CORE
+  Mean: 2.1605 ms
+  p50: 1.6752 ms
+  p95: 2.9705 ms
+  p99: 10.3944 ms
+  Max: 67.5329 ms
+  Allocated bytes/call: 125848
+
+DAPPER - SAME AS EF SQL
+  Mean: 0.4852 ms
+  p50: 0.4640 ms
+  p95: 0.6277 ms
+  p99: 0.8990 ms
+  Max: 1.3805 ms
+  Allocated bytes/call: 8122
+
+DAPPER - TUNED SQL
+  Mean: 0.4895 ms
+  p50: 0.4539 ms
+  p95: 0.7109 ms
+  p99: 0.9802 ms
+  Max: 1.6601 ms
+  Allocated bytes/call: 8120
+
+
+========================================
+C. PERFORMANCE RATIOS
+========================================
+
+LOAD AUTHOR - ID 5
+
+EF mean / Dapper mean:
+21.5646 / 17.1853 = 1.25x
+
+Dapper mean / Tuned mean:
+17.1853 / 12.1379 = 1.42x
+
+Dapper allocation reduction:
+1 - (8011 / 127406) = 93.71%
+
+
+SMALL AUTHOR - ID 1
+
+EF mean / Dapper mean:
+2.1605 / 0.4852 = 4.45x
+
+Dapper mean / Tuned mean:
+0.4852 / 0.4895 = 0.99x
+
+Dapper allocation reduction:
+1 - (8122 / 125848) = 93.54%
+
+
+========================================
+D. OBSERVATIONS
+========================================
+
+1. Dapper allocated substantially less memory than EF Core
+   in both workloads, with approximately 93.5-93.7%
+   lower allocations per call.
+
+2. For author 5, Dapper using the same SQL as EF Core
+   was approximately 1.25x faster by mean latency.
+
+3. For author 5, tuned Dapper was approximately 1.42x
+   faster than Dapper using the same SQL.
+
+4. For author 1, both Dapper implementations had
+   almost identical mean latency.
+
+5. The tuned SQL did not provide a meaningful improvement
+   for the small author workload.
+
+6. For author 5, tuned Dapper also had lower p95 and
+   p99 latency than the other two implementations.
+
+7. The EF Core p99 and maximum latency were noticeably
+   higher in these runs, indicating occasional slow requests.
+
+========================================
+E. MEASUREMENT LIMITATIONS
+========================================
+
+One run per variant was performed, after 100 warm-up calls.
+The load author used 500 measured calls per variant;
+the small author used 1000 measured calls per variant.
+
+The variants were executed sequentially. Results can be
+affected by caching, background activity and execution order.
+Small differences may be within measurement noise.
+
+These results are observations from this environment,
+not universal performance guarantees.

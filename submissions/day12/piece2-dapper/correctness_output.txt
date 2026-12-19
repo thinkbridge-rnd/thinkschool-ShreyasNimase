@@ -1,0 +1,21 @@
+PS C:\Users\DELL\Desktop\thinkschool-ShreyasNimase> foreach ($a in 1,5) {
+>>     "--- author $a ---"
+>> 
+>>     Invoke-RestMethod "http://localhost:5082/api/authors/$a/summary" -TimeoutSec 900 | ConvertTo-Json -Compress
+>> 
+>>     Invoke-RestMethod "http://localhost:5082/api/authors/$a/summary-dapper" -TimeoutSec 900 | ConvertTo-Json -Compress
+>> 
+>>     Invoke-RestMethod "http://localhost:5082/api/authors/$a/summary-dapper?tuned=true" -TimeoutSec 900 | ConvertTo-Json -Compress
+>> }
+--- author 1 ---
+{"authorId":1,"name":"Mark Twain","quoteCount":2,"latestQuote":"Kindness is the language which the deaf can hear and the blind can see.","latestQuoteAt":"2026-03-02T00:00:00"}
+{"authorId":1,"name":"Mark Twain","quoteCount":2,"latestQuote":"Kindness is the language which the deaf can hear and the blind can see.","latestQuoteAt":"2026-03-02T00:00:00"}
+{"authorId":1,"name":"Mark Twain","quoteCount":2,"latestQuote":"Kindness is the language which the deaf can hear and the blind can see.","latestQuoteAt":"2026-03-02T00:00:00"}
+--- author 5 ---
+{"authorId":5,"name":"Load Test Author","quoteCount":20000,"latestQuote":"Load quote 1","latestQuoteAt":"2026-12-19T08:32:57.8349544"}
+{"authorId":5,"name":"Load Test Author","quoteCount":20000,"latestQuote":"Load quote 1","latestQuoteAt":"2026-12-19T08:32:57.8349544"}
+{"authorId":5,"name":"Load Test Author","quoteCount":20000,"latestQuote":"Load quote 1","latestQuoteAt":"2026-12-19T08:32:57.8349544"}
+PS C:\Users\DELL\Desktop\thinkschool-ShreyasNimase> 
+
+
+
