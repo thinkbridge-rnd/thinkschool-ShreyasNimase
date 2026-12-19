@@ -1,0 +1,107 @@
+
+DAY 12 - PIECE 2
+PHASE 5 - SQL COMPARISON
+
+Database: QuotesDb
+Load Author ID: 5
+Load Dataset: 20,000 quotes
+
+========================================
+VARIANT B - DAPPER SAME AS EF SQL
+========================================
+
+Query shape:
+Same SQL structure as the EF Core-generated query.
+
+CqrsQuotes:
+  Scan count: 3
+  Logical reads: 435
+  Physical reads: 2
+
+CqrsAuthors:
+  Scan count: 0
+  Logical reads: 2
+  Physical reads: 0
+
+Execution:
+  CPU time: 16 ms
+  Elapsed time: 64 ms
+
+Execution plan:
+  Index Seek: Present
+  Sort (Top N Sort): Present
+
+
+========================================
+VARIANT C - DAPPER TUNED SQL
+========================================
+
+Query shape:
+Uses OUTER APPLY to retrieve the latest quote's
+Text and CreatedAt together.
+
+CqrsQuotes:
+  Scan count: 2
+  Logical reads: 290
+  Physical reads: 0
+
+CqrsAuthors:
+  Scan count: 0
+  Logical reads: 2
+  Physical reads: 0
+
+Execution:
+  CPU time: 15 ms
+  Elapsed time: 70 ms
+
+Execution plan:
+  Index Seek: Present
+  Stream Aggregate: Present
+  Sort (Top N Sort): Present
+
+
+========================================
+COMPARISON
+========================================
+
+Metric                  Variant B    Variant C
+------------------------------------------------
+Quote logical reads     435          290
+Quote scan count        3            2
+CPU time (ms)           16           15
+Elapsed time (ms)       64           70
+Sort operator           Yes          Yes
+
+Logical read reduction: 33.3%
+CPU time difference: 1 ms lower in Variant C
+Elapsed time difference: 6 ms higher in Variant C
+
+
+========================================
+OBSERVATIONS
+========================================
+
+1. The tuned query reduced CqrsQuotes logical reads
+   from 435 to 290, approximately 33.3%.
+
+2. The quote-table scan count decreased from 3 to 2.
+
+3. CPU time was nearly identical between both queries.
+
+4. Elapsed time was slightly higher for the tuned query
+   in this execution.
+
+5. Both execution plans still contain a Sort (Top N Sort)
+   operator for retrieving the latest quote.
+
+6. OUTER APPLY retrieves the latest quote's Text and
+   CreatedAt together, avoiding two separate latest-row
+   subqueries in the SQL structure.
+
+7. Lower logical reads did not translate into lower
+   elapsed time in this single execution.
+
+Note:
+These are SQL-level observations from one recorded
+comparison. Repeated application-level benchmarking
+is required before drawing performance conclusions.
