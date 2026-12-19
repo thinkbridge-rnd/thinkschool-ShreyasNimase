@@ -1,0 +1,97 @@
+Day 12 piece1: CQRS-lite - SQL capture
+Captured from the API console 
+(EF Core logs each statement twice with identical text:
+once from the default logger, once from LogTo. Each statement is shown once below.)
+
+----------------------------------------------------------------
+API start
+----------------------------------------------------------------
+
+PS C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\submissions\day12\piece1-cqrs-lite\CqrsApi> dotnet run -c Release --no-launch-profile --urls http://localhost:5081
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5081
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\submissions\day12\piece1-cqrs-lite\CqrsApi
+
+
+================================================================
+QUERY (read side): GET /api/authors/2/summary  
+================================================================
+
+Executed DbCommand (70ms) [Parameters=[@query_AuthorId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT TOP(1) [c].[AuthorId], [c].[Name], (
+    SELECT COUNT(*)
+    FROM [CqrsQuotes] AS [c0]
+    WHERE [c].[AuthorId] = [c0].[AuthorId]), (
+    SELECT TOP(1) [c1].[Text]
+    FROM [CqrsQuotes] AS [c1]
+    WHERE [c].[AuthorId] = [c1].[AuthorId]
+    ORDER BY [c1].[CreatedAt] DESC), (
+    SELECT TOP(1) [c2].[CreatedAt]
+    FROM [CqrsQuotes] AS [c2]
+    WHERE [c].[AuthorId] = [c2].[AuthorId]
+    ORDER BY [c2].[CreatedAt] DESC)
+FROM [CqrsAuthors] AS [c]
+WHERE [c].[AuthorId] = @query_AuthorId
+
+
+================================================================
+COMMAND (write side): POST /api/authors/2/quotes  
+================================================================
+
+-- 1. Does the author exist?
+Executed DbCommand (5ms) [Parameters=[@command_AuthorId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT CASE
+    WHEN EXISTS (
+        SELECT 1
+        FROM [CqrsAuthors] AS [c]
+        WHERE [c].[AuthorId] = @command_AuthorId) THEN CAST(1 AS bit)
+    ELSE CAST(0 AS bit)
+END
+
+-- 2. Insert the quote
+Executed DbCommand (5ms) [Parameters=[@p0='?' (DbType = Int32), @p1='?' (DbType = DateTime2), @p2='?' (Size = 4000)], CommandType='Text', CommandTimeout='30']
+SET IMPLICIT_TRANSACTIONS OFF;
+SET NOCOUNT ON;
+INSERT INTO [CqrsQuotes] ([AuthorId], [CreatedAt], [Text])
+OUTPUT INSERTED.[QuoteId]
+VALUES (@p0, @p1, @p2);
+
+
+================================================================
+QUERY (read side): GET /api/authors/2/summary  
+================================================================
+
+Executed DbCommand (7ms) [Parameters=[@query_AuthorId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT TOP(1) [c].[AuthorId], [c].[Name], (
+    SELECT COUNT(*)
+    FROM [CqrsQuotes] AS [c0]
+    WHERE [c].[AuthorId] = [c0].[AuthorId]), (
+    SELECT TOP(1) [c1].[Text]
+    FROM [CqrsQuotes] AS [c1]
+    WHERE [c].[AuthorId] = [c1].[AuthorId]
+    ORDER BY [c1].[CreatedAt] DESC), (
+    SELECT TOP(1) [c2].[CreatedAt]
+    FROM [CqrsQuotes] AS [c2]
+    WHERE [c].[AuthorId] = [c2].[AuthorId]
+    ORDER BY [c2].[CreatedAt] DESC)
+FROM [CqrsAuthors] AS [c]
+WHERE [c].[AuthorId] = @query_AuthorId
+
+
+================================================================
+COMMAND (write side): POST /api/authors/999/quotes  
+================================================================
+
+Executed DbCommand (12ms) [Parameters=[@command_AuthorId='?' (DbType = Int32)], CommandType='Text', CommandTimeout='30']
+SELECT CASE
+    WHEN EXISTS (
+        SELECT 1
+        FROM [CqrsAuthors] AS [c]
+        WHERE [c].[AuthorId] = @command_AuthorId) THEN CAST(1 AS bit)
+    ELSE CAST(0 AS bit)
+END

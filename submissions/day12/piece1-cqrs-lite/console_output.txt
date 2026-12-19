@@ -1,0 +1,73 @@
+Day 12 piece1: CQRS-lite - console output
+API: http://localhost:5081 (Release, LogSql=true)
+Shell: PowerShell 7
+Author used in the run: 2 (Maya Angelou)
+
+================================================================
+STEP 1. Read before writing (query)
+================================================================
+
+PS> Invoke-RestMethod http://localhost:5081/api/authors/2/summary
+
+authorId      : 2
+name          : Maya Angelou
+quoteCount    : 1
+latestQuote   : Nothing will work unless you do.
+latestQuoteAt : 2026-02-22T00:00:00
+
+
+================================================================
+STEP 2. Add a quote (command, success)
+================================================================
+
+PS> Invoke-RestMethod -Method Post -Uri http://localhost:5081/api/authors/2/quotes -ContentType "application/json" -Body '{"text":"If you fell down yesterday, stand up today"}'
+
+status  quoteId error
+------  ------- -----
+Created       4
+
+
+================================================================
+STEP 3. Read again, shows the new quote (query)
+================================================================
+
+PS> Invoke-RestMethod http://localhost:5081/api/authors/2/summary
+
+authorId      : 2
+name          : Maya Angelou
+quoteCount    : 2
+latestQuote   : If you fell down yesterday, stand up today
+latestQuoteAt : 2026-12-19T04:59:57.7407322
+
+
+================================================================
+STEP 4. Validation failure (HTTP 400)
+================================================================
+
+PS> Invoke-WebRequest -Method Post -Uri http://localhost:5081/api/authors/2/quotes -ContentType "application/json" -Body '{"text":""}' -SkipHttpErrorCheck | Select-Object StatusCode, Content
+
+StatusCode Content
+---------- -------
+       400 {"status":"InvalidText","quoteId":null,"error":"Text must be 1 to 1000 characters."}
+
+
+================================================================
+STEP 5. Unknown author (HTTP 404)
+================================================================
+
+PS> Invoke-WebRequest -Method Post -Uri http://localhost:5081/api/authors/999/quotes -ContentType "application/json" -Body '{"text":"hello"}' -SkipHttpErrorCheck | Select-Object StatusCode, Content
+
+StatusCode Content
+---------- -------
+       404 {"status":"AuthorNotFound","quoteId":null,"error":"Author not found."}
+
+
+================================================================
+SUMMARY
+================================================================
+
+Step 1  GET summary           quoteCount 1
+Step 2  POST quote            Created, quoteId 4
+Step 3  GET summary           quoteCount 2, latestQuote "If you fell down yesterday, stand up today"
+Step 4  POST empty text       HTTP 400
+Step 5  POST unknown author   HTTP 404
