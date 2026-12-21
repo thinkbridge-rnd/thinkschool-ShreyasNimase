@@ -1,0 +1,80 @@
+:host {
+  display: block;
+}
+
+.quotes {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.quotes__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.quotes__search label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.quotes__search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.quotes__search-row input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #595959;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: #1a1a1a;
+}
+
+button {
+  cursor: pointer;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+}
+
+.quotes__error {
+  padding: 0.75rem 1rem;
+  border: 1px solid #8c1d18;
+  border-radius: 0.25rem;
+  color: #8c1d18;
+}
+
+.quotes__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.quotes__list blockquote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.quotes__author {
+  margin: 0.25rem 0 0;
+  color: #444;
+  font-style: italic;
+}

@@ -1,0 +1,52 @@
+<section class="quotes" aria-labelledby="quotes-heading">
+  <header class="quotes__header">
+    <h1 id="quotes-heading">Quotes</h1>
+    <button type="button" (click)="load()">Refresh</button>
+  </header>
+
+  @switch (status()) {
+    @case ('loading') {
+      <p role="status">Loading quotes…</p>
+    }
+    @case ('error') {
+      <div role="alert" class="quotes__error">
+        <p>We couldn't load the quotes. Please try again.</p>
+        <button type="button" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('success') {
+      <div class="quotes__search">
+        <label for="quote-search">Search by author or text</label>
+        <div class="quotes__search-row">
+          <input
+            id="quote-search"
+            type="search"
+            autocomplete="off"
+            [value]="query()"
+            (input)="onSearch($event)"
+          />
+          @if (query() !== '') {
+            <button type="button" (click)="clearSearch()">Clear search</button>
+          }
+        </div>
+      </div>
+
+      <p role="status">Showing {{ visibleQuotes().length }} of {{ quotes().length }} quotes</p>
+
+      @if (quotes().length === 0) {
+        <p>There are no quotes yet.</p>
+      } @else if (visibleQuotes().length === 0) {
+        <p>No quotes match "{{ query() }}".</p>
+      } @else {
+        <ul class="quotes__list">
+          @for (quote of visibleQuotes(); track quote.id) {
+            <li>
+              <blockquote>{{ quote.text }}</blockquote>
+              <p class="quotes__author">{{ quote.author }}</p>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>
