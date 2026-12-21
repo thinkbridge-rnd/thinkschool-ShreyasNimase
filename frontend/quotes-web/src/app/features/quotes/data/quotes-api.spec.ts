@@ -20,4 +20,22 @@ describe('QuotesApi', () => {
     req.flush([]);
     http.verify();
   });
+
+  it('getQuote_idGiven_requestsThatQuoteById', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(QuotesApi);
+    const http = TestBed.inject(HttpTestingController);
+    const quote = { id: 7, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' };
+    let received: unknown;
+
+    api.getQuote(7).subscribe((q) => (received = q));
+
+    const req = http.expectOne('/api/quotes/7');
+    expect(req.request.method).toBe('GET');
+    req.flush(quote);
+    expect(received).toEqual(quote);
+    http.verify();
+  });
 });

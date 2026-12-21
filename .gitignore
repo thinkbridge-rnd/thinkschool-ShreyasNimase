@@ -490,6 +490,7 @@ node_modules/
 *.db
 *.db-shm
 *.db-wal
+*.bak
 
 
 login.json

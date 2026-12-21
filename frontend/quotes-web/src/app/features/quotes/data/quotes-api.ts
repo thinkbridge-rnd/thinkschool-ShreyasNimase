@@ -13,4 +13,12 @@ export class QuotesApi {
     const params = new HttpParams().set('page', page).set('size', size);
     return this.http.get<Quote[]>('/api/quotes', { params });
   }
+
+  /**
+   * GET /api/quotes/{id} is anonymous. A missing or soft-deleted quote is a 404 with an empty
+   * body (the same answer for both), so callers must use the status code, not the body.
+   */
+  getQuote(id: number): Observable<Quote> {
+    return this.http.get<Quote>(`/api/quotes/${id}`);
+  }
 }
