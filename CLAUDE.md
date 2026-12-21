@@ -4,6 +4,7 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 
 ## Project overview
 
+- Week 3 adds an Angular 21 frontend in `frontend/quotes-web/` that consumes this API. The "Frontend (Angular)" section below applies there; the C# sections apply to the API.
 - ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
 - Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
 - Auth: self-issued HS256 JWT with rotating refresh tokens, plus Entra ID as a second issuer.
@@ -11,7 +12,8 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - Deployed to Azure Container Apps with `azd`. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
 - This is a learning repo (ThinkSchool, built piece by piece). Mentor-review material lives in `submissions/`.
 - Layout:
-  - `src/QuotesApi` production code
+  - `src/QuotesApi` API production code
+  - `frontend/quotes-web/` Angular app
   - `tests/` tests (`Domain`, `Unit`, `Integration`, `E2E`, plus `Shared/` helpers)
   - `docs/` documentation and ADRs (`docs/adr/`)
   - `requests/` `.http` files
@@ -37,6 +39,17 @@ dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E"
 - Coverage, same as CI: `dotnet test QuotesApi.slnx --filter "Category!=E2E" --collect:"XPlat Code Coverage" --settings coverlet.runsettings`. CI fails under 80% line coverage overall, and under 80% for `QuotesApi.Auth` alone.
 - Never claim something works unless you ran it. If you couldn't run it, say so.
 
+Frontend, from `frontend/quotes-web/` (needs Node `^20.19`, `^22.12` or `^24`):
+
+```
+npm ci
+npm run build
+npm test -- --watch=false
+npm start
+```
+
+`npm start` serves `http://localhost:4200` and needs the API running on `http://localhost:5011`.
+
 ## How to work
 
 1. Read the relevant code before changing it. Follow existing patterns and naming.
@@ -45,7 +58,9 @@ dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E"
 4. For anything non-trivial, state your plan in a few lines first, then implement.
 5. Explain what changed and why. Don't ship code you can't explain.
 6. If requirements are unclear, ask one focused question instead of guessing.
-7. I write the code to learn. You may edit, but explain why and get my approval before each change.
+7. Backend: I write the code to learn. You may edit, but explain why and get my approval before each change.
+8. Frontend (`frontend/`): Week 3 is about directing and verifying an agent, so you write the code. Show the plan first and wait for my approval, build only what was approved, then explain each file. Ask again before anything outside the plan.
+9. Read the real endpoint and DTO code before writing any client model. Never guess a route, field name, limit or status code. If the frontend needs a backend change (e.g. CORS), stop and ask.
 
 ## Code standards (C#)
 
@@ -113,10 +128,61 @@ dotnet test QuotesApi.slnx --no-build --filter "Category!=E2E"
 - Don't write tests only to raise coverage. Test behavior that could really regress.
 - Never delete or weaken a failing test to make the build pass. Fix the cause or ask me.
 
+## Frontend (Angular)
+
+### Structure
+Create a folder only when its first file exists.
+
+```
+frontend/quotes-web/
+├── proxy.conf.json          dev only: /api -> http://localhost:5011
+└── src/app/
+    ├── app.ts, app.config.ts, app.routes.ts
+    ├── core/                app-wide singletons: auth/, interceptors/, errors/
+    ├── shared/              reusable presentational pieces: ui/
+    └── features/
+        └── quotes/
+            ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts
+            ├── quote-list/
+            ├── quote-detail/
+            └── quote-form/
+```
+
+- `features/` may import from `core/` and `shared/`, never from another feature. `shared/` imports no feature.
+
+### Angular standards
+- Angular 21, standalone only (no NgModules), zoneless. Never add `zone.js`.
+- Pin the major version: use `@angular/cli@21`, not the latest. Commit `package-lock.json`.
+- State: `signal()` for state, `computed()` for derived values, `effect()` only for side effects outside Angular (title, storage, logging), never to copy one signal into another.
+- Templates: `@if`, `@for` (with `track` on a stable id), `@switch`. No `*ngIf` / `*ngFor`.
+- Use `inject()`, not constructor injection.
+- TypeScript strict. No `any`, no `!` without a comment.
+- HTTP lives in services under `data/`, not in components. Cancel or ignore stale requests.
+- Follow the CLI file naming (`quote-list.ts`, no `.component` suffix).
+- Signal Forms is experimental in Angular 21: check the installed version's API before using it.
+
+### UX and accessibility
+- Every data view handles loading, error (with retry), empty and success.
+- Semantic HTML, visible labels, visible focus, fully keyboard operable, WCAG AA contrast.
+- Announce status changes (`role="status"`, `role="alert"`).
+- Works from 360 px wide.
+- Show friendly error text, never raw server errors.
+
+### Frontend testing
+- Vitest (CLI default). Test behavior: computed values, state transitions, error mapping.
+- Use `HttpTestingController` for HTTP. Tests must not call the real API.
+
+### Frontend security
+- Everything in the browser bundle is public: no secrets or keys, including in environment files.
+- Don't log tokens. Keep access tokens in memory, not `localStorage`, unless I decide otherwise.
+- Day 17: browser code can't hold a managed identity. The token has to be obtained server side, so propose the design and wait before building it.
+
 ## Git and PRs
 
 - Never commit, push or open a PR unless I ask. I run git myself; stop at "files ready". When I do ask, don't add co-author trailers.
-- Don't commit directly to `main`. Use one branch per piece, named like `day7-piece3-set-operations`.
+- Don't commit directly to `main`. Use one branch per piece, named like `day13-piece1-signals-zoneless`.
+- Never commit `node_modules/`, `dist/` or `.angular/`.
+- Week 3 work goes to the `thinkbridge-thinkschool` org so my mentor can open it.
 - Commit messages follow Conventional Commits with the day as scope: `feat(day7): ...`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
 - Keep commits small and focused. CI must be green before merge.
 - Before suggesting a commit, show me `git status` and `git diff` highlights, and confirm no secret files are included.
