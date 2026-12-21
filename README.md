@@ -1,11 +1,11 @@
 # ThinkSchool
 
-My work for the ThinkBridge ThinkSchool program, Week 1: backend foundations with .NET 10.
+My work for the ThinkBridge ThinkSchool program: backend foundations with .NET 10 (Week 1) and an Angular frontend that uses the API (Week 3).
 
 ## What this is
 
 The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of quotes, built up piece by piece
-from Day 1 to Day 5.
+from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list with a detail panel) that calls it.
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
 - **Auth:** its own HS256 JWTs with single-use rotating refresh tokens and reuse detection, plus Microsoft Entra ID as a second token issuer.
@@ -18,6 +18,7 @@ from Day 1 to Day 5.
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (the version is pinned in `global.json`)
 - Docker Desktop: only for the SQL Server integration tests, the local trace dashboard and building the container image
+- [Node.js](https://nodejs.org) `^20.19`, `^22.12` or `^24`: only for the Angular frontend in `frontend/quotes-web`
 - Optional: `dotnet-ef` (`dotnet tool install --global dotnet-ef`) for migrations, Azure CLI and `azd` for deploying
 
 ## Run it locally
@@ -37,6 +38,19 @@ The app creates `quotes.db` (SQLite, ignored by git) on first start and listens 
 Try it with the ready-made requests in [`requests/`](requests) (VS Code "REST Client" or Visual Studio).
 More detail (all endpoints, Entra tokens, tracing dashboard): [`docs/quotes-api.md`](docs/quotes-api.md).
 
+## Run the frontend
+
+With the API running on `http://localhost:5011` (above), in a second terminal:
+
+```powershell
+cd frontend/quotes-web
+npm ci
+npm start     # http://localhost:4200, /api is proxied to http://localhost:5011
+```
+
+The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so no login is needed.
+Details, behaviour and tests: [`frontend/quotes-web/README.md`](frontend/quotes-web/README.md).
+
 ## Run the tests
 
 ```powershell
@@ -53,11 +67,14 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 
 The honest breakdown (it is heavier on integration tests than a classic pyramid) is in [`docs/testing-strategy.md`](docs/testing-strategy.md).
 
+The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- --watch=false`). They use `HttpTestingController` and never call the real API. CI does not run them yet.
+
 ## Folder map
 
 | Path | What |
 | --- | --- |
 | [`src/QuotesApi`](src/QuotesApi) | The API |
+| [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (quotes list and detail) |
 | [`tests/`](tests) | Domain, unit, integration and E2E tests, plus `Shared/` test helpers |
 | [`infra/`](infra) | Bicep for Azure (used by `azd`) |
 | [`ops/`](ops) | Local operations files: the Aspire trace dashboard (`docker-compose.otel.yml`) |

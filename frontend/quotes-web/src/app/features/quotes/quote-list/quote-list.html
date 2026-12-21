@@ -4,49 +4,97 @@
     <button type="button" (click)="load()">Refresh</button>
   </header>
 
-  @switch (status()) {
-    @case ('loading') {
-      <p role="status">Loading quotes…</p>
-    }
-    @case ('error') {
-      <div role="alert" class="quotes__error">
-        <p>We couldn't load the quotes. Please try again.</p>
-        <button type="button" (click)="load()">Try again</button>
-      </div>
-    }
-    @case ('success') {
-      <div class="quotes__search">
-        <label for="quote-search">Search by author or text</label>
-        <div class="quotes__search-row">
-          <input
-            id="quote-search"
-            type="search"
-            autocomplete="off"
-            [value]="query()"
-            (input)="onSearch($event)"
-          />
-          @if (query() !== '') {
-            <button type="button" (click)="clearSearch()">Clear search</button>
-          }
-        </div>
-      </div>
+  <!-- Detail comes first in the DOM, so tab order and reading order match what you see. -->
+  <div class="quotes__layout">
+    <app-quote-detail [quoteId]="selectedId()" />
 
-      <p role="status">Showing {{ visibleQuotes().length }} of {{ quotes().length }} quotes</p>
+    <div class="quotes__main">
+      @switch (status()) {
+        @case ('loading') {
+          <p role="status" class="quotes__loading">Loading quotes…</p>
+        }
+        @case ('error') {
+          <div role="alert" class="quotes__error">
+            <p>We couldn't load the quotes. Please try again.</p>
+            <button type="button" (click)="load()">Try again</button>
+          </div>
+        }
+        @case ('success') {
+          <div class="quotes__search">
+            <label for="quote-search">Search by author or text</label>
+            <div class="quotes__search-row">
+              <input
+                id="quote-search"
+                type="search"
+                autocomplete="off"
+                [value]="query()"
+                (input)="onSearch($event)"
+              />
+              @if (query() !== '') {
+                <button type="button" (click)="clearSearch()">Clear search</button>
+              }
+            </div>
+          </div>
 
-      @if (quotes().length === 0) {
-        <p>There are no quotes yet.</p>
-      } @else if (visibleQuotes().length === 0) {
-        <p>No quotes match "{{ query() }}".</p>
-      } @else {
-        <ul class="quotes__list">
-          @for (quote of visibleQuotes(); track quote.id) {
-            <li>
-              <blockquote>{{ quote.text }}</blockquote>
-              <p class="quotes__author">{{ quote.author }}</p>
-            </li>
+          <p role="status">
+            Showing {{ visibleQuotes().length }} of {{ quotes().length }}
+            {{ hasMore() ? 'loaded quotes' : 'quotes' }}
+          </p>
+
+          @if (hasMore() && query().trim() !== '') {
+            <p class="quotes__hint">Searching loaded quotes only. Load more to search further.</p>
           }
-        </ul>
+
+          <!-- Only this region scrolls; the search box and the detail card stay put. -->
+          <div class="quotes__scroll">
+          @if (quotes().length === 0) {
+            <p class="quotes__empty">There are no quotes yet.</p>
+          } @else if (visibleQuotes().length === 0) {
+            <p class="quotes__empty">No quotes match "{{ query() }}".</p>
+          } @else {
+            <ul class="quotes__list">
+              @for (quote of visibleQuotes(); track quote.id) {
+                <li>
+                  <button
+                    type="button"
+                    class="quotes__item"
+                    [attr.aria-pressed]="quote.id === selectedId()"
+                    (click)="select(quote.id)"
+                  >
+                    <span class="quotes__text">{{ quote.text }}</span>
+                    <span class="quotes__author">{{ quote.author }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+
+          @if (quotes().length > 0) {
+            <!-- Always in the DOM so screen readers announce the text changes. -->
+            <p role="status" class="quotes__more-status">
+              {{ loadingMore() ? 'Loading more quotes…' : '' }}
+            </p>
+
+            @if (moreError()) {
+              <div role="alert" class="quotes__error">
+                <p>We couldn't load more quotes. Please try again.</p>
+                <button type="button" (click)="loadMore()">Try again</button>
+              </div>
+            } @else if (hasMore()) {
+              <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
+              <button
+                type="button"
+                class="quotes__more"
+                [attr.aria-disabled]="loadingMore()"
+                (click)="loadMore()"
+              >
+                {{ loadingMore() ? 'Loading more…' : 'Load more' }}
+              </button>
+            }
+          }
+          </div>
+        }
       }
-    }
-  }
+    </div>
+  </div>
 </section>
