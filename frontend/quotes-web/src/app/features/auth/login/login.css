@@ -1,0 +1,137 @@
+.login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: 1rem;
+  background: var(--color-paper);
+}
+
+.login__card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  padding: 32px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(28, 25, 23, 0.06);
+}
+
+.login__back {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+h1 {
+  margin: 1rem 0 0.25rem;
+  color: var(--color-ink);
+}
+
+.login__subtitle {
+  margin: 0 0 1.25rem;
+  color: var(--color-muted);
+}
+
+.login__banner,
+.login__alert {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid;
+  border-radius: var(--radius);
+}
+
+.login__banner {
+  background: var(--color-banner-bg);
+  color: var(--color-banner);
+  border-color: var(--color-banner-border);
+}
+
+.login__alert {
+  background: var(--color-alert-bg);
+  color: var(--color-alert);
+  border-color: var(--color-alert-border);
+}
+
+label {
+  display: block;
+  margin: 0.75rem 0 0.25rem;
+  font-weight: 600;
+}
+
+input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+input:focus {
+  border-color: var(--color-accent);
+}
+
+input[aria-invalid='true'] {
+  border: 2px solid var(--color-alert);
+}
+
+input:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.login__password {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.login__field-error {
+  margin: 0.25rem 0 0;
+  color: var(--color-alert);
+  font-weight: 600;
+}
+
+button {
+  font: inherit;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.login__toggle {
+  flex: none;
+  padding: 0 0.75rem;
+  background: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-border);
+}
+
+.login__submit {
+  width: 100%;
+  margin-top: 1.25rem;
+  padding: 0.625rem;
+  border: none;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 500;
+}
+
+.login__submit:hover {
+  background: var(--color-accent-hover);
+}
+
+.login__submit[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.login__status {
+  margin: 0.25rem 0 0;
+  color: var(--color-muted);
+}

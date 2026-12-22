@@ -1,10 +1,52 @@
 <section class="quotes" aria-labelledby="quotes-heading">
   <header class="quotes__header">
     <h1 id="quotes-heading">Quotes</h1>
-    <button type="button" (click)="load()">Refresh</button>
+    <div class="quotes__actions">
+      <button type="button" class="header-btn header-btn--secondary" (click)="load()">
+        <span aria-hidden="true">↻</span>
+        Refresh
+      </button>
+      <button
+        type="button"
+        class="header-btn header-btn--primary quotes__add-button"
+        aria-controls="quotes-add"
+        [attr.aria-expanded]="formOpen()"
+        (click)="toggleForm()"
+      >
+        <span aria-hidden="true">+</span>
+        Add a quote
+      </button>
+      <span class="header-divider" aria-hidden="true"></span>
+      @if (auth.isSignedIn()) {
+        <span class="header-user">{{ userName() }}</span>
+        <button
+          type="button"
+          class="header-btn header-btn--muted quotes__logout"
+          (click)="logOut()"
+        >
+          Log out
+        </button>
+      } @else {
+        <a
+          class="header-btn header-btn--outline quotes__login"
+          routerLink="/login"
+          [queryParams]="{ returnUrl: '/quotes' }"
+        >
+          Log in
+        </a>
+      }
+    </div>
   </header>
 
-  <!-- Detail comes first in the DOM, so tab order and reading order match what you see. -->
+  <p role="status" class="quotes__auth-status">{{ loggedOut() ? 'You are logged out.' : '' }}</p>
+
+  <div id="quotes-add" class="quotes__add" [hidden]="!formOpen()">
+    <button type="button" class="quotes__close" aria-label="Close form" (click)="closeForm()">
+      <span aria-hidden="true">✕</span>
+    </button>
+    <app-quote-form (created)="load()" />
+  </div>
+
   <div class="quotes__layout">
     <app-quote-detail [quoteId]="selectedId()" />
 
@@ -45,53 +87,50 @@
             <p class="quotes__hint">Searching loaded quotes only. Load more to search further.</p>
           }
 
-          <!-- Only this region scrolls; the search box and the detail card stay put. -->
           <div class="quotes__scroll">
-          @if (quotes().length === 0) {
-            <p class="quotes__empty">There are no quotes yet.</p>
-          } @else if (visibleQuotes().length === 0) {
-            <p class="quotes__empty">No quotes match "{{ query() }}".</p>
-          } @else {
-            <ul class="quotes__list">
-              @for (quote of visibleQuotes(); track quote.id) {
-                <li>
-                  <button
-                    type="button"
-                    class="quotes__item"
-                    [attr.aria-pressed]="quote.id === selectedId()"
-                    (click)="select(quote.id)"
-                  >
-                    <span class="quotes__text">{{ quote.text }}</span>
-                    <span class="quotes__author">{{ quote.author }}</span>
-                  </button>
-                </li>
-              }
-            </ul>
-          }
-
-          @if (quotes().length > 0) {
-            <!-- Always in the DOM so screen readers announce the text changes. -->
-            <p role="status" class="quotes__more-status">
-              {{ loadingMore() ? 'Loading more quotes…' : '' }}
-            </p>
-
-            @if (moreError()) {
-              <div role="alert" class="quotes__error">
-                <p>We couldn't load more quotes. Please try again.</p>
-                <button type="button" (click)="loadMore()">Try again</button>
-              </div>
-            } @else if (hasMore()) {
-              <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
-              <button
-                type="button"
-                class="quotes__more"
-                [attr.aria-disabled]="loadingMore()"
-                (click)="loadMore()"
-              >
-                {{ loadingMore() ? 'Loading more…' : 'Load more' }}
-              </button>
+            @if (quotes().length === 0) {
+              <p class="quotes__empty">There are no quotes yet.</p>
+            } @else if (visibleQuotes().length === 0) {
+              <p class="quotes__empty">No quotes match "{{ query() }}".</p>
+            } @else {
+              <ul class="quotes__list">
+                @for (quote of visibleQuotes(); track quote.id) {
+                  <li>
+                    <button
+                      type="button"
+                      class="quotes__item"
+                      [attr.aria-pressed]="quote.id === selectedId()"
+                      (click)="select(quote.id)"
+                    >
+                      <span class="quotes__text">{{ quote.text }}</span>
+                      <span class="quotes__author">{{ quote.author }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
             }
-          }
+
+            @if (quotes().length > 0) {
+              <p role="status" class="quotes__more-status">
+                {{ loadingMore() ? 'Loading more quotes…' : '' }}
+              </p>
+
+              @if (moreError()) {
+                <div role="alert" class="quotes__error">
+                  <p>We couldn't load more quotes. Please try again.</p>
+                  <button type="button" (click)="loadMore()">Try again</button>
+                </div>
+              } @else if (hasMore()) {
+                <button
+                  type="button"
+                  class="quotes__more"
+                  [attr.aria-disabled]="loadingMore()"
+                  (click)="loadMore()"
+                >
+                  {{ loadingMore() ? 'Loading more…' : 'Load more' }}
+                </button>
+              }
+            }
           </div>
         }
       }

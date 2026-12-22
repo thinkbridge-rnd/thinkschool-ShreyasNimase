@@ -1,4 +1,3 @@
-/* Warm Literary Paper theme: change the look here. */
 :root {
   --color-paper: #faf8f5;
   --color-surface: #ffffff;
@@ -9,15 +8,20 @@
   --color-accent-hover: #96401f;
   --color-on-accent: #ffffff;
   --color-selected: #f7ebe5;
-  --color-quote: #96401f; /* deep terracotta for the quote text, about 6.9:1 on white */
+  --color-quote: #96401f;
 
-  /* State colours, shared by the list and the detail card. Contrast is for text on its own background. */
-  --color-error: #8c1d18; /* on --color-error-bg: about 8:1 */
+  --color-error: #8c1d18;
   --color-error-bg: #fdf0ee;
-  --color-notice: #5c4310; /* on --color-notice-bg: about 8.4:1 */
+  --color-notice: #5c4310;
   --color-notice-bg: #fbf3e4;
-  --color-notice-border: #b7791f; /* about 3.3:1 against the notice background */
-  --color-placeholder-border: #8f867a; /* dashed empty-state borders, about 3.6:1 on white */
+  --color-notice-border: #b7791f;
+  --color-placeholder-border: #8f867a;
+  --color-banner: #9a3412;
+  --color-banner-bg: #fff7ed;
+  --color-banner-border: #fed7aa;
+  --color-alert: #b91c1c;
+  --color-alert-bg: #fef2f2;
+  --color-alert-border: #fecaca;
   --radius: 6px;
   --shadow-card: 0 1px 3px rgba(28, 25, 23, 0.04);
 }

@@ -48,7 +48,7 @@ npm ci
 npm start     # http://localhost:4200, /api is proxied to http://localhost:5011
 ```
 
-The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so no login is needed.
+The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so reading needs no login. Adding a quote (`POST /api/quotes`) needs you to sign in from the form.
 Details, behaviour and tests: [`frontend/quotes-web/README.md`](frontend/quotes-web/README.md).
 
 ## Run the tests

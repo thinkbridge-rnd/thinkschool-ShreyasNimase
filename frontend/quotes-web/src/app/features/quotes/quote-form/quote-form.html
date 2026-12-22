@@ -1,0 +1,58 @@
+<section aria-labelledby="quote-form-heading">
+  <h2 id="quote-form-heading">New quote</h2>
+
+  <form class="quote-form" [formGroup]="form" (ngSubmit)="submit()">
+    <div class="field">
+      <label for="quote-author">Author</label>
+      <input
+        #authorInput
+        id="quote-author"
+        type="text"
+        autocomplete="off"
+        formControlName="author"
+        aria-required="true"
+        [readOnly]="submitting()"
+        [attr.aria-invalid]="showError('author') ? 'true' : null"
+        [attr.aria-describedby]="describedBy('author')"
+      />
+      @if (showError('author')) {
+        <p id="quote-author-error" class="error">Error: {{ errorText('author') }}</p>
+      }
+      <p id="quote-author-count" class="count">{{ authorLength() }} / {{ maxAuthor }} characters</p>
+    </div>
+
+    <div class="field">
+      <label for="quote-text">Quote text</label>
+      <textarea
+        #textInput
+        id="quote-text"
+        rows="4"
+        formControlName="text"
+        aria-required="true"
+        [readOnly]="submitting()"
+        [attr.aria-invalid]="showError('text') ? 'true' : null"
+        [attr.aria-describedby]="describedBy('text')"
+      ></textarea>
+      @if (showError('text')) {
+        <p id="quote-text-error" class="error">Error: {{ errorText('text') }}</p>
+      }
+      <p id="quote-text-count" class="count">{{ textLength() }} / {{ maxText }} characters</p>
+    </div>
+
+    <p class="visually-hidden" aria-live="polite">{{ authorLimit() }}</p>
+    <p class="visually-hidden" aria-live="polite">{{ textLimit() }}</p>
+
+    @if (errorMessage()) {
+      <p role="alert" class="error">{{ errorMessage() }}</p>
+    }
+
+    <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
+    <button type="submit" [attr.aria-disabled]="submitting()">
+      {{ submitting() ? 'Saving…' : 'Add quote' }}
+    </button>
+
+    <p role="status" class="quote-status">
+      {{ submitting() ? 'Saving your quote…' : successMessage() }}
+    </p>
+  </form>
+</section>

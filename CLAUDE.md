@@ -61,6 +61,7 @@ npm start
 7. Backend: I write the code to learn. You may edit, but explain why and get my approval before each change.
 8. Frontend (`frontend/`): Week 3 is about directing and verifying an agent, so you write the code. Show the plan first and wait for my approval, build only what was approved, then explain each file. Ask again before anything outside the plan.
 9. Read the real endpoint and DTO code before writing any client model. Never guess a route, field name, limit or status code. If the frontend needs a backend change (e.g. CORS), stop and ask.
+10. Comments (all code, C# and Angular): add one only when it is really important and necessary, such as a non-obvious reason, a security constraint or a limit that must match elsewhere. Keep it to one short line. Never describe what the code already says, and no comment blocks.
 
 ## Code standards (C#)
 

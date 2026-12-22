@@ -1,0 +1,65 @@
+<div class="login">
+  <section class="login__card" aria-labelledby="login-heading">
+    <a class="login__back" routerLink="/">← Back to quotes</a>
+    <h1 id="login-heading">Log in</h1>
+    <p class="login__subtitle">Sign in to add, edit, and organize your quotes.</p>
+
+    @if (forAddQuote) {
+      <p class="login__banner">Please log in to add a quote.</p>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <label for="login-email">Email</label>
+      <input
+        #emailInput
+        id="login-email"
+        type="email"
+        autocomplete="username"
+        formControlName="email"
+        aria-required="true"
+        [readOnly]="submitting()"
+        [attr.aria-invalid]="showError('email') ? 'true' : null"
+        [attr.aria-describedby]="showError('email') ? 'login-email-error' : null"
+      />
+      @if (showError('email')) {
+        <p id="login-email-error" class="login__field-error">Error: Email is required.</p>
+      }
+
+      <label for="login-password">Password</label>
+      <div class="login__password">
+        <input
+          #passwordInput
+          id="login-password"
+          [type]="showPassword() ? 'text' : 'password'"
+          autocomplete="current-password"
+          formControlName="password"
+          aria-required="true"
+          [readOnly]="submitting()"
+          [attr.aria-invalid]="showError('password') ? 'true' : null"
+          [attr.aria-describedby]="showError('password') ? 'login-password-error' : null"
+        />
+        <button
+          type="button"
+          class="login__toggle"
+          aria-controls="login-password"
+          [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+          (click)="togglePassword()"
+        >
+          {{ showPassword() ? 'Hide' : 'Show' }}
+        </button>
+      </div>
+      @if (showError('password')) {
+        <p id="login-password-error" class="login__field-error">Error: Password is required.</p>
+      }
+
+      @if (errorMessage()) {
+        <p role="alert" class="login__alert">{{ errorMessage() }}</p>
+      }
+
+      <button type="submit" class="login__submit" [attr.aria-disabled]="submitting()">
+        {{ submitting() ? 'Signing in...' : 'Log in' }}
+      </button>
+      <p role="status" class="login__status">{{ submitting() ? 'Signing you in…' : '' }}</p>
+    </form>
+  </section>
+</div>
