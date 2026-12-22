@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -12,7 +13,9 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using QuotesApi.Auth;
+using QuotesApi.Data;
 using QuotesApi.Dtos;
+using QuotesApi.Models;
 
 namespace Quotes.Tests.Integration.Auth;
 
@@ -37,11 +40,11 @@ public class EntraAuthTests
         factory.Services.GetRequiredService<IOptions<EntraOptions>>().Value;
 
     private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials,
-        string scp = Policies.ScopeWrite, bool includeOid = true)
+        string scp = Policies.ScopeWrite, bool includeOid = true, Guid? oid = null)
     {
         var claims = new List<Claim> { new("scp", scp) };
         if (includeOid)
-            claims.Add(new Claim("oid", Guid.NewGuid().ToString()));
+            claims.Add(new Claim("oid", (oid ?? Guid.NewGuid()).ToString()));
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -157,5 +160,55 @@ public class EntraAuthTests
         var response = await PostWithToken(factory, "aaa.bbb.ccc");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+
+    [Fact]
+    public async Task EntraToken_UsedTwice_CreatesOneUser()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var entra = Entra(factory);
+        var objectId = Guid.NewGuid();
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256), oid: objectId);
+
+        // Act
+        var first = await PostWithToken(factory, token);
+        var second = await PostWithToken(factory, token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+        var user = Assert.Single(await db.Users.Where(u => u.EntraObjectId != null).ToListAsync());
+        Assert.Equal(objectId, user.EntraObjectId);
+        Assert.All(await db.Quotes.ToListAsync(), q => Assert.Equal(user.Id, q.OwnerId));
+    }
+
+    [Fact]
+    public async Task EntraToken_ForDeactivatedUser_Returns403()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var entra = Entra(factory);
+        var objectId = Guid.NewGuid();
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256), oid: objectId);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+            var user = User.CreateFromEntra(objectId, "Ana", DateTimeOffset.UnixEpoch);
+            user.Deactivate();
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+        }
+
+        // Act
+        var response = await PostWithToken(factory, token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 }

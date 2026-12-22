@@ -5,6 +5,7 @@ namespace Quotes.Tests.Unit.Models;
 public class RefreshTokenTests
 {
     private static readonly DateTimeOffset _now = new(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+    private static readonly Guid _userId = Guid.NewGuid();
 
     [Theory]
     [InlineData(null)]
@@ -16,25 +17,23 @@ public class RefreshTokenTests
         var familyId = Guid.NewGuid();
 
         // Act
-        var act = () => RefreshToken.Create(tokenHash, 1, familyId, _now, _now.AddDays(7));
+        var act = () => RefreshToken.Create(tokenHash, _userId, familyId, _now, _now.AddDays(7));
 
         // Assert
         act.Should().Throw<DomainException>().WithMessage("Token hash is required.");
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void Create_NonPositiveUserId_ThrowsDomainException(int userId)
+    [Fact]
+    public void Create_EmptyUserId_ThrowsDomainException()
     {
         // Arrange
         var familyId = Guid.NewGuid();
 
         // Act
-        var act = () => RefreshToken.Create("HASH", userId, familyId, _now, _now.AddDays(7));
+        var act = () => RefreshToken.Create("HASH", Guid.Empty, familyId, _now, _now.AddDays(7));
 
         // Assert
-        act.Should().Throw<DomainException>().WithMessage("UserId must be positive.");
+        act.Should().Throw<DomainException>().WithMessage("UserId is required.");
     }
 
     [Fact]
@@ -44,7 +43,7 @@ public class RefreshTokenTests
         var familyId = Guid.Empty;
 
         // Act
-        var act = () => RefreshToken.Create("HASH", 1, familyId, _now, _now.AddDays(7));
+        var act = () => RefreshToken.Create("HASH", _userId, familyId, _now, _now.AddDays(7));
 
         // Assert
         act.Should().Throw<DomainException>().WithMessage("FamilyId is required.");
@@ -59,7 +58,7 @@ public class RefreshTokenTests
         var expiresAt = _now.AddSeconds(offsetSeconds);
 
         // Act
-        var act = () => RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, expiresAt);
+        var act = () => RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, expiresAt);
 
         // Assert
         act.Should().Throw<DomainException>().WithMessage("ExpiresAt must be after CreatedAt.");
@@ -69,7 +68,7 @@ public class RefreshTokenTests
     public void MarkReplaced_RevokedToken_ThrowsDomainException()
     {
         // Arrange
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, _now.AddDays(7));
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, _now.AddDays(7));
         token.Revoke(_now);
 
         // Act
@@ -86,7 +85,7 @@ public class RefreshTokenTests
     public void MarkReplaced_BlankReplacementHash_ThrowsDomainException(string? replacementHash)
     {
         // Arrange
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, _now.AddDays(7));
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, _now.AddDays(7));
 
         // Act
         var act = () => token.MarkReplaced(_now.AddMinutes(1), replacementHash!);
@@ -101,7 +100,7 @@ public class RefreshTokenTests
     public void MarkReplaced_ActiveToken_SetsRevokedAtAndReplacement()
     {
         // Arrange
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, _now.AddDays(7));
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, _now.AddDays(7));
         var rotatedAt = _now.AddMinutes(5);
 
         // Act
@@ -117,7 +116,7 @@ public class RefreshTokenTests
     public void Revoke_CalledTwice_KeepsFirstTimestamp()
     {
         // Arrange
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, _now.AddDays(7));
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, _now.AddDays(7));
         var first = _now.AddMinutes(1);
         var second = _now.AddMinutes(2);
 
@@ -134,7 +133,7 @@ public class RefreshTokenTests
     {
         // Arrange
         var expiresAt = _now.AddDays(7);
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, expiresAt);
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, expiresAt);
 
         // Act
         var active = token.IsActive(expiresAt);
@@ -148,7 +147,7 @@ public class RefreshTokenTests
     {
         // Arrange
         var expiresAt = _now.AddDays(7);
-        var token = RefreshToken.Create("HASH", 1, Guid.NewGuid(), _now, expiresAt);
+        var token = RefreshToken.Create("HASH", _userId, Guid.NewGuid(), _now, expiresAt);
 
         // Act
         var active = token.IsActive(expiresAt.AddSeconds(-1));

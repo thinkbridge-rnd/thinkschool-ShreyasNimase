@@ -47,7 +47,8 @@ public sealed class TokenService : ITokenService
             Subject = new ClaimsIdentity(
             [
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                new Claim(JwtRegisteredClaimNames.Email, user.Email),
+                new Claim(JwtRegisteredClaimNames.Email,
+                    user.Email ?? throw new DomainException("Only local accounts get local tokens.")),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim("scope", Policies.ScopeRead),
                 new Claim("scope", Policies.ScopeWrite),

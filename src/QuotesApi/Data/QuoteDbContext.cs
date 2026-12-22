@@ -32,7 +32,7 @@ public class QuoteDbContext : DbContext
         {
             entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
             entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
-            entity.Property(q => q.OwnerId).IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(q => q.OwnerId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(q => q.CreatedAtUtc).HasConversion(_asUtc);
             entity.HasQueryFilter(q => !q.IsDeleted);
         });
@@ -40,7 +40,7 @@ public class QuoteDbContext : DbContext
         modelBuilder.Entity<Collection>(entity =>
 {
     entity.Property(c => c.Name).HasMaxLength(80).IsRequired();
-    entity.Property(c => c.OwnerId).IsRequired();
+    entity.HasOne<User>().WithMany().HasForeignKey(c => c.OwnerId).OnDelete(DeleteBehavior.Restrict);
     entity.Property(c => c.Version).IsConcurrencyToken();
     entity.OwnsMany(c => c.Items, items =>
     {
@@ -58,9 +58,13 @@ public class QuoteDbContext : DbContext
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength).IsRequired();
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Users_HasCredential", "PasswordHash IS NOT NULL OR EntraObjectId IS NOT NULL"));
+            entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength);
             entity.HasIndex(u => u.Email).IsUnique();
-            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.Property(u => u.PasswordHash).HasMaxLength(User.MaxPasswordHashLength).IsUnicode(false);
+            entity.HasIndex(u => u.EntraObjectId).IsUnique();
+            entity.Property(u => u.DisplayName).HasMaxLength(User.MaxDisplayNameLength);
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>

@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using QuotesApi.Data;
 using QuotesApi.Models;
+using QuotesApi.Time;
 
 namespace QuotesApi.Auth;
 
 public static class UserSeeder
 {
-    public static async Task SeedAsync(QuoteDbContext db, IConfiguration config, ILogger logger,
+    public static async Task SeedAsync(QuoteDbContext db, IConfiguration config, ILogger logger, IClock clock,
         CancellationToken ct = default)
     {
         var email = config["SeedUser:Email"];
@@ -22,7 +23,7 @@ public static class UserSeeder
         if (await db.Users.AnyAsync(u => u.Email == normalized, ct))
             return;
 
-        var user = User.Create(normalized, BCrypt.Net.BCrypt.HashPassword(password));
+        var user = User.Create(normalized, BCrypt.Net.BCrypt.HashPassword(password), clock.UtcNow);
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
 

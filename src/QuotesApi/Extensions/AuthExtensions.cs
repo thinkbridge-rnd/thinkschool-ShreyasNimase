@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
@@ -119,6 +120,8 @@ public static class AuthExtensions
                 .RequireAssertion(ctx => HasUserId(ctx.User))
                 .AddRequirements(new CollectionOwnerRequirement()));
 
+        services.AddHttpContextAccessor();
+        services.AddScoped<IClaimsTransformation, EntraUserClaimsTransformation>();
         services.AddScoped<IAuthorizationHandler, QuoteOwnerHandler>();
         services.AddScoped<IAuthorizationHandler, CollectionOwnerHandler>();
         services.AddSingleton<ITokenService, TokenService>();

@@ -7,21 +7,21 @@ public sealed class Collection
 
     private Collection() { }
 
-    public Collection(string? name, string? ownerId)
+    public Collection(string? name, Guid? ownerId)
     {
         name = name?.Trim() ?? "";
         if (name.Length < 3 || name.Length > 80)
             throw new DomainException("Name must be 3 to 80 characters.", "name");
-        if (string.IsNullOrWhiteSpace(ownerId))
+        if (ownerId is not { } owner || owner == Guid.Empty)
             throw new DomainException("OwnerId is required.");
 
         Name = name;
-        OwnerId = ownerId.Trim();
+        OwnerId = owner;
     }
 
     public int Id { get; private set; }
     public string Name { get; private set; } = "";
-    public string OwnerId { get; private set; } = "";
+    public Guid OwnerId { get; private set; }
     public int Version { get; private set; }
     public IReadOnlyList<CollectionItem> Items => _items.AsReadOnly();
 

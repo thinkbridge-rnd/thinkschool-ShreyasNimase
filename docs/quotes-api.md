@@ -310,7 +310,7 @@ fake RSA key, so they need no network or real token.
 - An app registration still on v1 tokens (`iss = https://sts.windows.net/{tenant}/`) gets `401` on every Entra call.
 - The first Entra request needs outbound HTTPS to `login.microsoftonline.com` to fetch the keys. Brief failures are retried (see [Resilience](#resilience)).
 - Only this tenant is accepted (exact issuer match). Multi-tenant would need issuer checks per `tid`.
-- Entra users have no row in `Users`, and their `sub` differs from ours. A "current user" feature has to use the `oid` claim.
+- An Entra user gets a `Users` row on their first authenticated request, matched on the `oid` claim. It has no email or password.
 
 ### Authorization (policies)
 
@@ -322,7 +322,7 @@ don't change when a rule does.
 | Policy                  | Kind         | Rule                                                        | Used by              |
 | ----------------------- | ------------ | ----------------------------------------------------------- | -------------------- |
 | `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`, `POST /api/collections` |
-| `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's id (`sub`, or `oid` for Entra) | `DELETE /api/quotes/{id}` |
+| `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's user id (`Users.Id`) | `DELETE /api/quotes/{id}` |
 | `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
 | `can-read-own-collection` | Custom requirement | The collection's `OwnerId` equals the caller's id. No write scope, so a read-only token can read | `GET /api/collections/{id}` |
 
@@ -367,9 +367,10 @@ projects on every push and on pull requests to `main`, with no secrets
 
 **Known limits (what would break this):**
 
-- Quotes created before the `AddQuoteOwner` migration have `OwnerId = ""`, so nobody can delete them.
+- The `UseGuidUserIds` migration deletes all users, quotes, collections and refresh tokens, and cannot be reversed.
 - Every local user gets `quotes.write`. Taking it away only takes effect when their current access token expires.
-- The same person signing in locally and through Entra counts as two owners (`sub` vs `oid`).
+- The same person signing in locally and through Entra is two users. They are never linked by email, which would allow account takeover.
+- A deactivated user (`IsActive = false`) cannot log in or refresh, and an Entra user is refused. A local access token already issued works until it expires. There is no endpoint to deactivate a user yet.
 - The handler and `DeleteAsync` each load the quote: two queries, and a small check-then-act gap (harmless today, since an owner never changes).
 - An access token keeps working after its refresh chain is revoked, until it expires (up to 15 minutes): it is a signed JWT checked without the database. `RefreshTokenTests.AccessToken_StillWorks_AfterItsChainIsRevoked_UntilExpiry` documents this.
 

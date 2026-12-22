@@ -53,7 +53,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var oldToken = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -85,7 +85,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var familyId = Guid.NewGuid();
@@ -118,7 +118,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));
@@ -145,7 +145,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var token = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -171,7 +171,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var token = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -204,7 +204,7 @@ public class RefreshTokenServiceTests
         var first = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
         var second = new RefreshTokenService(otherDb, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));
@@ -238,7 +238,7 @@ public class RefreshTokenServiceTests
         var refreshing = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
         var loggingOut = new RefreshTokenService(otherDb, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));

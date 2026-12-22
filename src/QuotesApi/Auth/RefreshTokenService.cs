@@ -53,7 +53,7 @@ public sealed class RefreshTokenService(QuoteDbContext db, ITokenService tokens,
             return RefreshResult.Invalid;
 
         var user = await db.Users.FindAsync([token.UserId], ct);
-        if (user is null)
+        if (user is not { IsActive: true })
             return RefreshResult.Invalid;
 
         var (pair, newRow) = CreatePair(user, token.FamilyId, now);

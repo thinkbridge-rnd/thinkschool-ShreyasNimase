@@ -42,7 +42,7 @@ public static class TestAuth
         var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
 
         // workFactor 4 = the minimum; keeps tests fast. Production uses the default (11).
-        var user = User.Create(email, BCrypt.Net.BCrypt.HashPassword(password, workFactor: 4));
+        var user = User.Create(email, BCrypt.Net.BCrypt.HashPassword(password, workFactor: 4), new SystemClock().UtcNow);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         return user;

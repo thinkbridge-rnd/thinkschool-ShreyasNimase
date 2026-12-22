@@ -4,6 +4,7 @@ using QuotesApi.Auth;
 using QuotesApi.Data;
 using QuotesApi.Endpoints;
 using QuotesApi.Extensions;
+using QuotesApi.Time;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -34,7 +35,8 @@ using (var scope = app.Services.CreateScope())
 
     // Seed by configuration, not environment: Azure runs as Production and tests never set a seed user.
     if (!string.IsNullOrWhiteSpace(app.Configuration["SeedUser:Email"]))
-        await UserSeeder.SeedAsync(db, app.Configuration, app.Logger);
+        await UserSeeder.SeedAsync(db, app.Configuration, app.Logger,
+            scope.ServiceProvider.GetRequiredService<IClock>());
 }
 
 app.UseCorrelationId();   // first, so every log line carries the id

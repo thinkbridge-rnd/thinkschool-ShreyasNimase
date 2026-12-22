@@ -7,7 +7,7 @@ public sealed class RefreshToken
 
     public int Id { get; private set; }
     public string TokenHash { get; private set; } = "";
-    public int UserId { get; private set; }
+    public Guid UserId { get; private set; }
 
     // Shared by every token from one login, so reuse can revoke the whole chain.
     public Guid FamilyId { get; private set; }
@@ -26,13 +26,13 @@ public sealed class RefreshToken
 
     public bool IsActive(DateTimeOffset now) => !IsRevoked && !IsExpired(now);
 
-    public static RefreshToken Create(string? tokenHash, int userId, Guid familyId,
+    public static RefreshToken Create(string? tokenHash, Guid userId, Guid familyId,
         DateTimeOffset createdAt, DateTimeOffset expiresAt)
     {
         if (string.IsNullOrWhiteSpace(tokenHash))
             throw new DomainException("Token hash is required.");
-        if (userId <= 0)
-            throw new DomainException("UserId must be positive.");
+        if (userId == Guid.Empty)
+            throw new DomainException("UserId is required.");
         if (familyId == Guid.Empty)
             throw new DomainException("FamilyId is required.");
         if (expiresAt <= createdAt)

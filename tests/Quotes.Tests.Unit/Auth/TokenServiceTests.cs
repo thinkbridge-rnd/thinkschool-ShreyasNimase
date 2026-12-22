@@ -21,7 +21,7 @@ public class TokenServiceTests
             AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Act
         var pair = sut.CreateTokens(user);
@@ -48,7 +48,7 @@ public class TokenServiceTests
             AccessTokenLifetime = TimeSpan.FromMinutes(minutes),
         });
         var sut = new TokenService(options, clock);
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Act
         var pair = sut.CreateTokens(user);
@@ -70,7 +70,7 @@ public class TokenServiceTests
             AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Act
         var pair = sut.CreateTokens(user);
@@ -98,7 +98,7 @@ public class TokenServiceTests
             AccessTokenLifetime = TimeSpan.FromMinutes(15),
         });
         var sut = new TokenService(options, clock);
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Act
         var first = sut.CreateTokens(user);

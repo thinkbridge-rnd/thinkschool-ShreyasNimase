@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using QuotesApi.Data;
 using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration.Auth;
@@ -50,6 +52,28 @@ public class AuthTests
         var response = await factory.CreateClient().PostAsJsonAsync(
             "/api/auth/login", new LoginRequest("ada@test.local", "wrong-pw"));
 
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_DeactivatedUser_Returns401()
+    {
+        // Arrange
+        await using var factory = TestAuth.CreateFactory();
+        var user = await TestAuth.AddUserAsync(factory.Services, "ada@test.local", "right-pw");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+            var stored = await db.Users.FindAsync(user.Id);
+            stored!.Deactivate();   // added above, so never null
+            await db.SaveChangesAsync();
+        }
+
+        // Act
+        var response = await factory.CreateClient().PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest("ada@test.local", "right-pw"));
+
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
