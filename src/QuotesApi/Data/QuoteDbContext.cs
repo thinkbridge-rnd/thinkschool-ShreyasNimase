@@ -56,6 +56,7 @@ public class QuoteDbContext : DbContext
             entity.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
             entity.HasIndex(t => t.TokenHash).IsUnique();
             entity.HasIndex(t => t.FamilyId);
+            entity.Property(t => t.RevokedAt).IsConcurrencyToken();
             entity.Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
 
             entity.HasOne<User>()

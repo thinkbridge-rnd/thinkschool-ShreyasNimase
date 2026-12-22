@@ -46,15 +46,7 @@ public sealed class RefreshTokenService(QuoteDbContext db, ITokenService tokens,
 
         // Already rotated means two parties hold it (user + thief): revoke the whole family.
         if (token.WasRotated)
-        {
-            activity?.AddEvent(new ActivityEvent("token.reuse_detected"));
-            activity?.SetStatus(ActivityStatusCode.Error, "refresh token reuse detected");
-            await RevokeFamilyAsync(token.FamilyId, now, ct);
-            logger.LogWarning(
-                "SECURITY: refresh token reuse detected for user {UserId}, family {FamilyId}. Whole family revoked.",
-                token.UserId, token.FamilyId);
-            return RefreshResult.ReuseDetected;
-        }
+            return await HandleReuseAsync(token, activity, now, ct);
 
         // Checked in C#, not SQL: SQLite can't compare DateTimeOffset.
         if (!token.IsActive(now))
@@ -67,7 +59,15 @@ public sealed class RefreshTokenService(QuoteDbContext db, ITokenService tokens,
         var (pair, newRow) = CreatePair(user, token.FamilyId, now);
         token.MarkReplaced(now, newRow.TokenHash);
         db.RefreshTokens.Add(newRow);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another request used this token first, which is reuse too.
+            return await HandleReuseAsync(token, activity, now, ct);
+        }
 
         return RefreshResult.Success(pair);
     }
@@ -82,7 +82,15 @@ public sealed class RefreshTokenService(QuoteDbContext db, ITokenService tokens,
             return;
 
         token.Revoke(now);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A refresh won the race, so revoke what it issued too.
+            await RevokeFamilyAsync(token.FamilyId, now, ct);
+        }
     }
 
     // A fast hash is safe here: the token is 64 random bytes, not a guessable password.
@@ -96,15 +104,26 @@ public sealed class RefreshTokenService(QuoteDbContext db, ITokenService tokens,
         return (pair, row);
     }
 
+    private async Task<RefreshResult> HandleReuseAsync(RefreshToken token, Activity? activity,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        activity?.AddEvent(new ActivityEvent("token.reuse_detected"));
+        activity?.SetStatus(ActivityStatusCode.Error, "refresh token reuse detected");
+        await RevokeFamilyAsync(token.FamilyId, now, ct);
+        logger.LogWarning(
+            "SECURITY: refresh token reuse detected for user {UserId}, family {FamilyId}. Whole family revoked.",
+            token.UserId, token.FamilyId);
+        return RefreshResult.ReuseDetected;
+    }
+
+    // One set-based update, so concurrent revocations can't conflict with each other.
     private async Task RevokeFamilyAsync(Guid familyId, DateTimeOffset now, CancellationToken ct)
     {
-        var active = await db.RefreshTokens
+        await db.RefreshTokens
             .Where(t => t.FamilyId == familyId && t.RevokedAt == null)
-            .ToListAsync(ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
 
-        foreach (var t in active)
-            t.Revoke(now);
-
-        await db.SaveChangesAsync(ct);
+        // The bulk update bypasses tracked entities, so drop the stale copies.
+        db.ChangeTracker.Clear();
     }
 }
