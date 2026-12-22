@@ -1,10 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using QuotesApi.Models;
 
 namespace QuotesApi.Data;
 
 public class QuoteDbContext : DbContext
 {
+    // The database drops DateTimeKind, so restore UTC on read.
+    private static readonly ValueConverter<DateTime, DateTime> _asUtc =
+        new(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
     public QuoteDbContext(DbContextOptions<QuoteDbContext> options) : base(options)
     {
     }
@@ -28,6 +33,7 @@ public class QuoteDbContext : DbContext
             entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
             entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
             entity.Property(q => q.OwnerId).IsRequired();
+            entity.Property(q => q.CreatedAtUtc).HasConversion(_asUtc);
             entity.HasQueryFilter(q => !q.IsDeleted);
         });
 
@@ -41,6 +47,7 @@ public class QuoteDbContext : DbContext
         items.HasKey("CollectionId", nameof(CollectionItem.QuoteId));
         // Without this, EF makes the int key part IDENTITY on SQL Server and inserts fail.
         items.Property(i => i.QuoteId).ValueGeneratedNever();
+        items.Property(i => i.AddedAt).HasConversion(_asUtc);
     });
 });
 
