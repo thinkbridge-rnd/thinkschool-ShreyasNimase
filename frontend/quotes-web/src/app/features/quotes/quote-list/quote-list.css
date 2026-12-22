@@ -2,11 +2,6 @@
   display: block;
 }
 
-/*
- * The page is exactly one screen tall, so the browser window never scrolls. Inside it, the header
- * and the detail card keep their size and only .quotes__scroll scrolls. min-height stops the list
- * being squashed to nothing on very short screens (the window scrolls there instead).
- */
 .quotes {
   box-sizing: border-box;
   display: flex;
@@ -23,11 +18,23 @@
   color: var(--color-ink);
 }
 
-/*
- * Narrow: one column, detail above the list, 1rem (16px) between them. Wide: two columns, detail
- * left, list right. min-height: 0 lets this area shrink to the space left under the header, which
- * is what gives .quotes__scroll a height to scroll within.
- */
+.quotes__auth-status {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.quotes__add {
+  margin-bottom: 1rem;
+}
+
+.quotes:has(.quotes__add:not([hidden])) {
+  height: auto;
+}
+
+.quotes:has(.quotes__add:not([hidden])) .quotes__layout {
+  flex: none;
+}
+
 .quotes__layout {
   display: flex;
   flex: 1;
@@ -45,7 +52,6 @@
   }
 }
 
-/* The right-hand column: search and count stay fixed, the list below them scrolls. */
 .quotes__main {
   display: flex;
   flex-direction: column;
@@ -57,12 +63,10 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* 4px room so the focus ring and card shadow aren't clipped; the negative margin keeps alignment. */
   padding: 4px;
   margin-inline: -4px;
 }
 
-/* "Showing X of Y quotes" and the loading text */
 .quotes__main > p[role='status'] {
   color: var(--color-muted);
 }
@@ -122,14 +126,12 @@ button:hover {
   background: var(--color-accent-hover);
 }
 
-/* The blue outline is replaced by a terracotta one, so keyboard focus stays visible. */
 input:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-/* Error: tinted box with a thick left bar, so it doesn't rely on colour alone. */
 .quotes__error {
   margin: 0.5rem 0;
   padding: 0.75rem 1rem;
@@ -145,7 +147,6 @@ button:focus-visible {
   font-weight: 600;
 }
 
-/* Loading: a small ring in the accent colour next to the text. */
 .quotes__loading {
   display: flex;
   align-items: center;
@@ -174,7 +175,6 @@ button:focus-visible {
   }
 }
 
-/* Reduced motion: keep the ring, stop the spinning. */
 @media (prefers-reduced-motion: reduce) {
   .quotes__loading::before {
     animation: none;
@@ -182,7 +182,6 @@ button:focus-visible {
   }
 }
 
-/* Empty and no-match: a dashed placeholder box. */
 .quotes__empty {
   margin: 0.5rem 0;
   padding: 1.5rem 1rem;
@@ -218,7 +217,6 @@ button:focus-visible {
   gap: 1rem;
 }
 
-/* The whole card is one real button; it keeps the old card look. */
 .quotes__item {
   display: block;
   width: 100%;
@@ -235,7 +233,6 @@ button:focus-visible {
   background: var(--color-selected);
 }
 
-/* Selected is shown by a tint, a full accent border and a thicker left edge, not colour alone. */
 .quotes__item[aria-pressed='true'] {
   background: var(--color-selected);
   border-color: var(--color-accent);

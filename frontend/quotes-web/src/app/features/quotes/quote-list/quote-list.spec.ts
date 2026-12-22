@@ -1,9 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Title } from '@angular/platform-browser';
+import { By, Title } from '@angular/platform-browser';
+import { Router, provideRouter } from '@angular/router';
 
+import { Auth } from '../../../core/auth/auth';
 import { Quote } from '../data/quote.model';
+import { QuoteForm } from '../quote-form/quote-form';
 import { QuoteList } from './quote-list';
 
 const quotes: Quote[] = [
@@ -18,7 +21,7 @@ describe('QuoteList', () => {
 
   function setup(): QuoteList {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteList);
@@ -78,7 +81,6 @@ describe('QuoteList', () => {
       await fixture.whenStable();
 
       expect(cmp.status()).toBe('loading');
-      // The detail pane also has a status element, so look at all of them.
       const statuses = Array.from(el().querySelectorAll('[role="status"]')).map((s) => s.textContent);
       expect(statuses.some((t) => t?.includes('Loading quotes'))).toBe(true);
       http.expectOne((r) => r.url === '/api/quotes');
@@ -316,7 +318,7 @@ describe('QuoteList', () => {
       cmp.loadMore();
       moreButton()?.click();
 
-      pageRequest(2); // expectOne fails if there is more than one
+      pageRequest(2);
     });
 
     it('loadMore_requestFails_keepsQuotesAndRetryRequestsSamePage', async () => {
@@ -367,7 +369,7 @@ describe('QuoteList', () => {
       await fixture.whenStable();
 
       cmp.loadMore();
-      pageRequest(2).flush(makeQuotes(20, 3)); // id 20 is already loaded
+      pageRequest(2).flush(makeQuotes(20, 3));
       await fixture.whenStable();
 
       expect(cmp.quotes().map((q) => q.id)).toEqual([...Array.from({ length: 22 }, (_, i) => i + 1)]);
@@ -402,6 +404,102 @@ describe('QuoteList', () => {
       pageRequest(2).flush(makeQuotes(21, 2));
       await fixture.whenStable();
       expect(el().textContent).not.toContain('Searching loaded quotes only');
+    });
+  });
+
+  describe('create form', () => {
+    async function signedIn(): Promise<QuoteList> {
+      const cmp = setup();
+      flushQuotes(quotes);
+      TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
+      http
+        .expectOne('/api/auth/login')
+        .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
+      await fixture.whenStable();
+      return cmp;
+    }
+
+    const addButton = () => el().querySelector('.quotes__add-button') as HTMLButtonElement;
+    const panel = () => el().querySelector('#quotes-add') as HTMLElement;
+
+    it('addQuote_signedOut_goesToLoginWithReasonAndReturnUrl', async () => {
+      setup();
+      flushQuotes(quotes);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await fixture.whenStable();
+
+      addButton().click();
+
+      expect(navigate).toHaveBeenCalledWith(['/login'], {
+        queryParams: { returnUrl: '/quotes', reason: 'add-quote' },
+      });
+      expect(panel().hidden).toBe(true);
+    });
+
+    it('header_signedOut_linksToLoginAndShowsNoLogOut', async () => {
+      setup();
+      flushQuotes(quotes);
+      await fixture.whenStable();
+
+      const link = el().querySelector('a.quotes__login');
+      expect(link?.getAttribute('href')).toBe('/login?returnUrl=%2Fquotes');
+      expect(el().querySelector('.quotes__logout')).toBeNull();
+    });
+
+    it('header_signedIn_showsEmailAndLogOutBringsBackLogIn', async () => {
+      await signedIn();
+      expect(el().querySelector('.header-user')?.textContent?.trim()).toBe('ada');
+      expect(el().querySelector('.quotes__login')).toBeNull();
+
+      (el().querySelector('.quotes__logout') as HTMLButtonElement).click();
+      http.expectOne('/api/auth/logout').flush(null);
+      await fixture.whenStable();
+
+      expect(el().querySelector('.quotes__login')).not.toBeNull();
+      expect(el().textContent).toContain('You are logged out.');
+    });
+
+    it('closeForm_crossClicked_hidesTheFormAndFocusesAddButton', async () => {
+      await signedIn();
+      document.body.appendChild(el());
+      addButton().click();
+      await fixture.whenStable();
+
+      (el().querySelector('.quotes__close') as HTMLButtonElement).click();
+      await fixture.whenStable();
+
+      expect(panel().hidden).toBe(true);
+      expect(document.activeElement).toBe(addButton());
+      el().remove();
+    });
+
+    it('toggleForm_buttonClicked_showsAndHidesTheForm', async () => {
+      await signedIn();
+      const button = el().querySelector('.quotes__add-button') as HTMLButtonElement;
+      const panel = el().querySelector('#quotes-add') as HTMLElement;
+      expect(button.textContent).toContain('Add a quote');
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(panel.hidden).toBe(true);
+
+      button.click();
+      await fixture.whenStable();
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(panel.hidden).toBe(false);
+
+      button.click();
+      await fixture.whenStable();
+      expect(panel.hidden).toBe(true);
+    });
+
+    it('quoteForm_created_reloadsPageOne', async () => {
+      const cmp = setup();
+      flushQuotes(quotes);
+      await fixture.whenStable();
+
+      fixture.debugElement.query(By.directive(QuoteForm)).componentInstance.created.emit();
+
+      expect(cmp.status()).toBe('loading');
+      flushQuotes(quotes);
     });
   });
 

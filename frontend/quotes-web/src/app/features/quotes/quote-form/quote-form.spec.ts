@@ -1,0 +1,230 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+
+import { QuoteForm } from './quote-form';
+
+describe('QuoteForm', () => {
+  let fixture: ComponentFixture<QuoteForm>;
+  let http: HttpTestingController;
+  let createdCount: number;
+
+  async function setup(): Promise<void> {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(QuoteForm);
+    createdCount = 0;
+    fixture.componentInstance.created.subscribe(() => createdCount++);
+    document.body.appendChild(fixture.nativeElement);
+    await fixture.whenStable();
+  }
+
+  afterEach(() => {
+    http.verify();
+    (fixture.nativeElement as HTMLElement).remove();
+  });
+
+  function el<T extends Element = HTMLElement>(selector: string): T {
+    return (fixture.nativeElement as HTMLElement).querySelector(selector) as T;
+  }
+
+  const author = () => el<HTMLInputElement>('#quote-author');
+  const text = () => el<HTMLTextAreaElement>('#quote-text');
+  const button = () => el<HTMLButtonElement>('.quote-form button[type="submit"]');
+
+  async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  }
+
+  async function submit(): Promise<void> {
+    button().click();
+    await fixture.whenStable();
+  }
+
+  async function submitValid(): Promise<void> {
+    await type(author(), 'Ada');
+    await type(text(), 'Hello');
+    await submit();
+  }
+
+  function expectValid(field: HTMLElement): void {
+    expect(field.getAttribute('aria-invalid')).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBe(`${field.id}-count`);
+  }
+
+  function expectInvalid(field: HTMLElement, message: string): void {
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-describedby')).toBe(`${field.id}-error ${field.id}-count`);
+    expect(el(`#${field.id}-error`).textContent).toContain(message);
+  }
+
+  it('render_initial_hasLabelsAndNoErrors', async () => {
+    await setup();
+
+    expect(el('label[for="quote-author"]').textContent).toContain('Author');
+    expect(el('label[for="quote-text"]').textContent).toContain('Quote text');
+    expectValid(author());
+    expectValid(text());
+    expect(el('.quote-form [role="alert"]')).toBeNull();
+  });
+
+  it('blur_emptyField_showsItsErrorOnly', async () => {
+    await setup();
+
+    author().dispatchEvent(new Event('blur'));
+    await fixture.whenStable();
+
+    expectInvalid(author(), 'Author is required.');
+    expectValid(text());
+  });
+
+  it('submit_emptyForm_showsBothErrorsSendsNothingAndFocusesAuthor', async () => {
+    await setup();
+
+    await submit();
+
+    expectInvalid(author(), 'Author is required.');
+    expectInvalid(text(), 'Quote text is required.');
+    expect(document.activeElement).toBe(author());
+    http.expectNone('/api/quotes');
+  });
+
+  it('submit_whitespaceAuthor_isRequired', async () => {
+    await setup();
+    await type(author(), '   ');
+    await type(text(), 'Hello');
+
+    await submit();
+
+    expectInvalid(author(), 'Author is required.');
+    expectValid(text());
+    http.expectNone('/api/quotes');
+  });
+
+  it('submit_authorTooLong_showsLimitError', async () => {
+    await setup();
+    await type(author(), 'a'.repeat(201));
+    await type(text(), 'Hello');
+
+    await submit();
+
+    expectInvalid(author(), '200 characters or fewer');
+    expectValid(text());
+    http.expectNone('/api/quotes');
+  });
+
+  it('submit_onlyTextInvalid_focusesText', async () => {
+    await setup();
+    await type(author(), 'Ada');
+    await type(text(), 'a'.repeat(1001));
+
+    await submit();
+
+    expectInvalid(text(), '1000 characters or fewer');
+    expectValid(author());
+    expect(document.activeElement).toBe(text());
+    http.expectNone('/api/quotes');
+  });
+
+  it('submit_lengthsAtLimitWithSpaces_sendsTrimmedValues', async () => {
+    await setup();
+    await type(author(), ` ${'a'.repeat(200)} `);
+    await type(text(), ` ${'b'.repeat(1000)} `);
+
+    await submit();
+
+    const req = http.expectOne('/api/quotes');
+    expect(req.request.body).toEqual({ author: 'a'.repeat(200), text: 'b'.repeat(1000) });
+    req.flush({ id: 1 }, { status: 201, statusText: 'Created' });
+  });
+
+  it('counter_typing_announcesOnlyNearOrOverTheLimit', async () => {
+    await setup();
+    const live = () => el('[aria-live="polite"]').textContent?.trim();
+
+    await type(author(), 'a'.repeat(100));
+    expect(el('#quote-author-count').textContent).toContain('100 / 200');
+    expect(live()).toBe('');
+
+    await type(author(), 'a'.repeat(180));
+    expect(live()).toBe('Author is close to the 200 character limit.');
+
+    await type(author(), 'a'.repeat(201));
+    expect(live()).toBe('Author is over the 200 character limit.');
+  });
+
+  it('submit_valid_postsResetsAnnouncesFocusesAndEmits', async () => {
+    await setup();
+
+    await submitValid();
+    const req = http.expectOne('/api/quotes');
+    expect(req.request.method).toBe('POST');
+    req.flush({ id: 7 }, { status: 201, statusText: 'Created' });
+    await fixture.whenStable();
+
+    expect(author().value).toBe('');
+    expect(text().value).toBe('');
+    expectValid(author());
+    expectValid(text());
+    expect(el('.quote-status').textContent).toContain('Quote #7 added.');
+    expect(document.activeElement).toBe(author());
+    expect(createdCount).toBe(1);
+  });
+
+  it('submit_whileSaving_sendsOnlyOneRequest', async () => {
+    await setup();
+
+    await submitValid();
+    expect(button().textContent).toContain('Saving…');
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    expect(author().readOnly).toBe(true);
+    await submit();
+
+    http.expectOne('/api/quotes').flush({ id: 1 }, { status: 201, statusText: 'Created' });
+  });
+
+  it('submit_400WithFieldErrors_marksThoseFieldsFocusesFirstAndHidesServerText', async () => {
+    await setup();
+
+    await submitValid();
+    http
+      .expectOne('/api/quotes')
+      .flush({ errors: { text: ['RAW SERVER TEXT'] } }, { status: 400, statusText: 'Bad Request' });
+    await fixture.whenStable();
+
+    expectInvalid(text(), 'The server did not accept this.');
+    expectValid(author());
+    expect(document.activeElement).toBe(text());
+    expect(el('.quote-form [role="alert"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('RAW SERVER TEXT');
+    expect(text().value).toBe('Hello');
+
+    await type(text(), 'Hello again');
+    expectValid(text());
+  });
+
+  it.each([
+    [400, 'add the quote'],
+    [401, 'Log in and try again'],
+    [403, 'not allowed to add quotes'],
+    [500, 'add the quote'],
+  ])('submit_status%i_showsFriendlyAlertAndKeepsInput', async (status, message) => {
+    await setup();
+
+    await submitValid();
+    http
+      .expectOne('/api/quotes')
+      .flush({ detail: 'RAW SERVER TEXT' }, { status, statusText: 'Error' });
+    await fixture.whenStable();
+
+    expect(el('.quote-form [role="alert"]').textContent).toContain(message);
+    expect(fixture.nativeElement.textContent).not.toContain('RAW SERVER TEXT');
+    expect(author().value).toBe('Ada');
+    expect(button().getAttribute('aria-disabled')).toBe('false');
+    expect(createdCount).toBe(0);
+  });
+});
