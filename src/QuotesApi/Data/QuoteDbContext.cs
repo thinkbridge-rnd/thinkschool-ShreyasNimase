@@ -41,6 +41,7 @@ public class QuoteDbContext : DbContext
 {
     entity.Property(c => c.Name).HasMaxLength(80).IsRequired();
     entity.Property(c => c.OwnerId).IsRequired();
+    entity.Property(c => c.Version).IsConcurrencyToken();
     entity.OwnsMany(c => c.Items, items =>
     {
         items.WithOwner().HasForeignKey("CollectionId");
@@ -48,6 +49,10 @@ public class QuoteDbContext : DbContext
         // Without this, EF makes the int key part IDENTITY on SQL Server and inserts fail.
         items.Property(i => i.QuoteId).ValueGeneratedNever();
         items.Property(i => i.AddedAt).HasConversion(_asUtc);
+        items.HasOne<Quote>()
+            .WithMany()
+            .HasForeignKey(i => i.QuoteId)
+            .OnDelete(DeleteBehavior.Restrict);
     });
 });
 

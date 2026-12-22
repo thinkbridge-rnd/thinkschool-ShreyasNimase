@@ -15,7 +15,7 @@ namespace QuotesApi.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("QuotesApi.Models.Collection", b =>
                 {
@@ -31,6 +31,10 @@ namespace QuotesApi.Migrations
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -88,6 +92,7 @@ namespace QuotesApi.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TokenHash")
@@ -141,7 +146,6 @@ namespace QuotesApi.Migrations
                                 .HasColumnType("INTEGER");
 
                             b1.Property<int>("QuoteId")
-                                .ValueGeneratedOnAdd()
                                 .HasColumnType("INTEGER");
 
                             b1.Property<DateTime>("AddedAt")
@@ -149,10 +153,18 @@ namespace QuotesApi.Migrations
 
                             b1.HasKey("CollectionId", "QuoteId");
 
+                            b1.HasIndex("QuoteId");
+
                             b1.ToTable("CollectionItem");
 
                             b1.WithOwner()
                                 .HasForeignKey("CollectionId");
+
+                            b1.HasOne("QuotesApi.Models.Quote", null)
+                                .WithMany()
+                                .HasForeignKey("QuoteId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
                         });
 
                     b.Navigation("Items");

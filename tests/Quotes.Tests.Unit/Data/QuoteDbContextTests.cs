@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using QuotesApi.Data;
 using QuotesApi.Models;
+using QuotesApi.Repositories;
 
 namespace Quotes.Tests.Unit.Data;
 
@@ -38,11 +39,86 @@ public class QuoteDbContextTests
     }
 
     [Fact]
+    public async Task SaveChanges_CollectionChangedConcurrently_ThrowsAndKeepsFiftyItems()
+    {
+        // Arrange
+        await using var db = NewInMemoryDb();
+        await using var otherDb = new QuoteDbContext(new DbContextOptionsBuilder<QuoteDbContext>()
+            .UseSqlite(db.Database.GetDbConnection())
+            .Options);
+        var addedAt = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        for (var i = 1; i <= 51; i++)
+            db.Quotes.Add(Quote.Create("Ada", "Hello", addedAt.UtcDateTime, "user-1").Quote!);   // valid input, so never null
+        await db.SaveChangesAsync();
+        var collection = new Collection("Favourites", "user-1");
+        for (var quoteId = 1; quoteId <= 49; quoteId++)
+            collection.AddItem(quoteId, addedAt);
+        db.Collections.Add(collection);
+        await db.SaveChangesAsync();
+        var stale = await otherDb.Collections.SingleAsync();   // read before the first request changes it
+        collection.AddItem(50, addedAt);
+        await db.SaveChangesAsync();
+        stale.AddItem(51, addedAt);
+
+        // Act
+        var act = () => otherDb.SaveChangesAsync();
+
+        // Assert
+        await act.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        db.ChangeTracker.Clear();
+        (await db.Collections.SingleAsync()).Items.Should().HaveCount(50);
+    }
+
+    [Fact]
+    public async Task SaveChanges_SameQuoteAddedConcurrently_ThrowsConcurrencyException()
+    {
+        // Arrange
+        await using var db = NewInMemoryDb();
+        await using var otherDb = new QuoteDbContext(new DbContextOptionsBuilder<QuoteDbContext>()
+            .UseSqlite(db.Database.GetDbConnection())
+            .Options);
+        var addedAt = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        db.Quotes.Add(Quote.Create("Ada", "Hello", addedAt.UtcDateTime, "user-1").Quote!);   // valid input, so never null
+        var collection = new Collection("Favourites", "user-1");
+        db.Collections.Add(collection);
+        await db.SaveChangesAsync();
+        var stale = await otherDb.Collections.SingleAsync();
+        collection.AddItem(1, addedAt);
+        await db.SaveChangesAsync();
+        stale.AddItem(1, addedAt);
+        var repository = new CollectionRepository(otherDb);
+
+        // Act
+        var act = () => repository.UpdateAsync(stale, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
+    [Fact]
+    public async Task SaveChanges_ItemForMissingQuote_ThrowsDbUpdateException()
+    {
+        // Arrange
+        await using var db = NewInMemoryDb();
+        var collection = new Collection("Favourites", "user-1");
+        collection.AddItem(999, new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
+        db.Collections.Add(collection);
+
+        // Act
+        var act = () => db.SaveChangesAsync();
+
+        // Assert
+        await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
     public async Task AddedAt_ReadFromDatabase_HasUtcKind()
     {
         // Arrange
         await using var db = NewInMemoryDb();
         var addedAt = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        db.Quotes.Add(Quote.Create("Ada", "Hello", addedAt.UtcDateTime, "user-1").Quote!);   // valid input, so never null
+        await db.SaveChangesAsync();
         var collection = new Collection("Favourites", "user-1");
         collection.AddItem(1, addedAt);
         db.Collections.Add(collection);

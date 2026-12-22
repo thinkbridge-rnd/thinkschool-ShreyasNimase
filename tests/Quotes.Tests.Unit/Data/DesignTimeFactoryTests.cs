@@ -33,7 +33,7 @@ public class DesignTimeFactoryTests
 
         // Assert
         db.Database.ProviderName.Should().Be("Microsoft.EntityFrameworkCore.SqlServer");
-        db.Database.GetMigrations().Should().ContainSingle()
-            .Which.Should().EndWith("_InitialSqlServer");
+        db.Database.GetMigrations().Should().Contain(m => m.EndsWith("_InitialSqlServer"))
+            .And.NotContain(m => m.EndsWith("_InitialCreate"));
     }
 }

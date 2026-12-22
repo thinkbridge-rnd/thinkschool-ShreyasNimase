@@ -17,7 +17,7 @@ namespace QuotesApi.Migrations.SqlServer
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -38,6 +38,10 @@ namespace QuotesApi.Migrations.SqlServer
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -99,6 +103,7 @@ namespace QuotesApi.Migrations.SqlServer
                         .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("TokenHash")
@@ -161,10 +166,18 @@ namespace QuotesApi.Migrations.SqlServer
 
                             b1.HasKey("CollectionId", "QuoteId");
 
+                            b1.HasIndex("QuoteId");
+
                             b1.ToTable("CollectionItem");
 
                             b1.WithOwner()
                                 .HasForeignKey("CollectionId");
+
+                            b1.HasOne("QuotesApi.Models.Quote", null)
+                                .WithMany()
+                                .HasForeignKey("QuoteId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
                         });
 
                     b.Navigation("Items");

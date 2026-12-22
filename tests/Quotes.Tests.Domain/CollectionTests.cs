@@ -85,4 +85,31 @@ public class CollectionTests
 
         Assert.Empty(collection.Items);
     }
+
+    [Fact]
+    public void AddItem_NewQuote_IncrementsVersion()
+    {
+        // Arrange
+        var collection = NewCollection();
+
+        // Act
+        collection.AddItem(1, _now);
+
+        // Assert
+        Assert.Equal(1, collection.Version);
+    }
+
+    [Fact]
+    public void RemoveItem_ExistingQuote_IncrementsVersion()
+    {
+        // Arrange
+        var collection = NewCollection();
+        collection.AddItem(1, _now);
+
+        // Act
+        collection.RemoveItem(1);
+
+        // Assert
+        Assert.Equal(2, collection.Version);
+    }
 }
