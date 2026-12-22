@@ -8,7 +8,7 @@ public class ClaimsPrincipalExtensionsTests
     [Theory]
     [InlineData("user-1", null, "user-1")]
     [InlineData(null, "entra-1", "entra-1")]
-    [InlineData("user-1", "entra-1", "user-1")]
+    [InlineData("user-1", "entra-1", "entra-1")]
     [InlineData(null, null, null)]
     public void UserId_GivenSubAndOid_ReturnsExpectedId(string? sub, string? oid, string? expected)
     {

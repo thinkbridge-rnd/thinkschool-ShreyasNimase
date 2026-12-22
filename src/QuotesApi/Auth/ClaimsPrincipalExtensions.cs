@@ -6,7 +6,7 @@ public static class ClaimsPrincipalExtensions
 {
     extension(ClaimsPrincipal user)
     {
-        // Local tokens carry the id in "sub", Entra tokens in "oid".
-        public string? UserId => user.FindFirst("sub")?.Value ?? user.FindFirst("oid")?.Value;
+        // "oid" first: Entra tokens also carry "sub", which differs per app; local tokens have no "oid".
+        public string? UserId => user.FindFirst("oid")?.Value ?? user.FindFirst("sub")?.Value;
     }
 }
