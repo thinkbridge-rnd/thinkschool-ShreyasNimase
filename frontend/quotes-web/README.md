@@ -52,6 +52,7 @@ Routes: `/` (also `/quotes`) is the public list; `/login?returnUrl=…&reason=ad
 
 - **List:** loads page 1 (20 quotes). **Load more** fetches the next page and appends it. A page shorter than 20 ends the list, and ids already loaded are skipped. Refresh goes back to page 1.
 - **Create:** a typed reactive form with the same limits as the API. Errors show after a field is left or on submit, focus moves to the first invalid field, a second submit is ignored while saving, and the list reloads page 1 on success. Server error text is never shown.
+- **Create (Signal Forms):** the same form rebuilt with the experimental Signal Forms API (Angular 21.2) for comparison. A temporary "Reactive form | Signal Forms" toggle above the form switches between the two; only one is shown at a time. It behaves the same, but the built-in `required` and `maxLength` do not trim, so it uses its own trimmed-length check. Signal Forms adds no ARIA attributes, so those are written by hand. Remove the toggle and one of the two forms once the comparison is done.
 - **Search:** filters the quotes that are already loaded, by author or text. It does not search the database, and the page says so while more pages exist.
 - **Selection:** each quote is a button (`aria-pressed` marks the selected one). Selecting one shows it in the detail panel: text, author, id and created date.
 - **Stale responses:** a newer selection cancels the older request, so an old quote never shows under a new selection. A newer Refresh cancels an older one too.
@@ -72,7 +73,8 @@ src/app/
 └── features/quotes/
     ├── data/          quote.model.ts, quotes-api.ts (getPage, getQuote, create)
     ├── quote-list/    the list, search, selection, paging
-    ├── quote-form/    the create form
+    ├── quote-form/    the create form (reactive forms)
+    ├── quote-form-signal/  the same form with Signal Forms (comparison)
     └── quote-detail/  the detail panel (input id, state signal, switchMap)
 ```
 
@@ -80,7 +82,7 @@ Colours and shared state colours are CSS variables in `src/styles.css`.
 
 ## Tests
 
-Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states, selection, paging, and the detail states (loading, success, 404, other error, retry, a selection that replaces a pending one, and `parseUtc`), the create form, sign-in and the auth interceptor.
+Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states, selection, paging, and the detail states (loading, success, 404, other error, retry, a selection that replaces a pending one, and `parseUtc`), both create forms, sign-in and the auth interceptor.
 
 ## Known limits
 
