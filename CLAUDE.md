@@ -50,6 +50,9 @@ npm start
 
 `npm start` serves `http://localhost:4200` and needs the API running on `http://localhost:5011`.
 
+- On Windows, run `npm test` from a path with an uppercase drive letter (`C:\...`). With `c:\...` every suite fails with "Vitest failed to find the runner". Don't pass a glob to `--include`.
+- A build run while `npm start` is running can stall. Stop `npm start` first, or build with `NG_BUILD_CACHE=0` and a separate `--output-path`. Don't kill the user's dev server.
+
 ## How to work
 
 1. Read the relevant code before changing it. Follow existing patterns and naming.
@@ -142,11 +145,14 @@ frontend/quotes-web/
     ├── core/                app-wide singletons: auth/, interceptors/, errors/
     ├── shared/              reusable presentational pieces: ui/
     └── features/
+        ├── auth/
+        │   └── login/
         └── quotes/
             ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts
             ├── quote-list/
             ├── quote-detail/
-            └── quote-form/
+            ├── quote-form/          reactive forms version
+            └── quote-form-signal/   Signal Forms version, kept for comparison (Day 14), remove one later
 ```
 
 - `features/` may import from `core/` and `shared/`, never from another feature. `shared/` imports no feature.
@@ -160,7 +166,8 @@ frontend/quotes-web/
 - TypeScript strict. No `any`, no `!` without a comment.
 - HTTP lives in services under `data/`, not in components. Cancel or ignore stale requests.
 - Follow the CLI file naming (`quote-list.ts`, no `.component` suffix).
-- Signal Forms is experimental in Angular 21: check the installed version's API before using it.
+- Signal Forms is experimental in Angular 21: check the installed version's API before using it. In 21.2 it lives in `@angular/forms/signals` (`form`, `validate`, `submit`, `FormField`, `FormRoot`). The directive is `[formField]` and the form tag is `form[formRoot]`; names have changed between releases, so read the installed types, not memory.
+- Signal Forms facts verified in 21.2.28 (re-check after an upgrade): the built-in `required` and `maxLength` do not trim, so use `validate()` for trimmed input. It adds no ARIA attributes and no `ng-*` classes, so write `aria-invalid` and `aria-describedby` yourself. `submit()` marks every field touched and refuses a second run while one is in progress, and its action must return a Promise. Server errors returned from the action clear when the field value changes.
 
 ### UX and accessibility
 - Every data view handles loading, error (with retry), empty and success.
@@ -172,6 +179,8 @@ frontend/quotes-web/
 ### Frontend testing
 - Vitest (CLI default). Test behavior: computed values, state transitions, error mapping.
 - Use `HttpTestingController` for HTTP. Tests must not call the real API.
+- A form that submits through a Promise (Signal Forms `submit()`) needs one extra tick after `flush()` before the DOM updates; `fixture.whenStable()` alone is not enough.
+- For accessibility, assert the full list of `aria-*` attributes on the rendered input, so a duplicate or stray attribute fails the test.
 
 ### Frontend security
 - Everything in the browser bundle is public: no secrets or keys, including in environment files.

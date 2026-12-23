@@ -19,14 +19,17 @@ import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 import { QuoteDetail } from '../quote-detail/quote-detail';
 import { QuoteForm } from '../quote-form/quote-form';
+import { QuoteFormSignal } from '../quote-form-signal/quote-form-signal';
 
 export type LoadStatus = 'loading' | 'error' | 'success';
+
+export type FormVariant = 'reactive' | 'signal';
 
 const PAGE_SIZE = 20;
 
 @Component({
   selector: 'app-quote-list',
-  imports: [QuoteDetail, QuoteForm, RouterLink],
+  imports: [QuoteDetail, QuoteForm, QuoteFormSignal, RouterLink],
   templateUrl: './quote-list.html',
   styleUrls: ['./quote-list.css', './quote-list-header.css'],
 })
@@ -46,6 +49,7 @@ export class QuoteList {
   private page = 1;
 
   readonly formOpen = signal(false);
+  readonly formVariant = signal<FormVariant>('reactive');
 
   readonly userName = computed(() => this.auth.email().split('@')[0]);
   readonly loggedOut = signal(false);
@@ -161,7 +165,7 @@ export class QuoteList {
   private openForm(): void {
     this.loggedOut.set(false);
     this.formOpen.set(true);
-    this.focus('#quote-author');
+    this.focus(this.formVariant() === 'signal' ? '#sf-quote-author' : '#quote-author');
   }
 
   private focus(selector: string): void {

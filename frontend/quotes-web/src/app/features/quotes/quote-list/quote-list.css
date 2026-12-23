@@ -27,6 +27,22 @@
   margin-bottom: 1rem;
 }
 
+.quotes__variant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.quotes__variant button[aria-pressed='false'] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.quotes__variant button[aria-pressed='false']:hover {
+  background: var(--color-selected);
+}
+
 .quotes:has(.quotes__add:not([hidden])) {
   height: auto;
 }
