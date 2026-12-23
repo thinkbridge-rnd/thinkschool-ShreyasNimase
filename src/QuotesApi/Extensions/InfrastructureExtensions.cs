@@ -37,6 +37,7 @@ public static class InfrastructureExtensions
         }
 
         services.AddScoped<IQuoteRepository, QuoteRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICollectionRepository, CollectionRepository>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();

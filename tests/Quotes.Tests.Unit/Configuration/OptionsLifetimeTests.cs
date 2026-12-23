@@ -92,7 +92,7 @@ public class OptionsLifetimeTests
         var (root, services) = Build();
         var monitor = services.GetRequiredService<IOptionsMonitor<JwtOptions>>();
         var sut = new TokenService(monitor, new FakeClock(DateTimeOffset.UtcNow));
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         sut.CreateTokens(user).ExpiresIn.Should().Be(900);
 
         // Act

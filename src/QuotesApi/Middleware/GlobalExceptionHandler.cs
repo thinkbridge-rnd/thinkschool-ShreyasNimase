@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using QuotesApi.Models;
 
 namespace QuotesApi.Middleware;
@@ -28,6 +29,18 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Business rule violated",
                 Detail = exception.Message
+            }, options: null, contentType: "application/problem+json", cancellationToken);
+            return true;
+        }
+
+        if (exception is DbUpdateConcurrencyException)
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The resource was changed by another request",
+                Detail = "Reload it and try again."
             }, options: null, contentType: "application/problem+json", cancellationToken);
             return true;
         }

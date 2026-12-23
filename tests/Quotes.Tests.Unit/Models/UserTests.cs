@@ -11,7 +11,7 @@ public class UserTests
         var email = "  Ana@Example.COM ";
 
         // Act
-        var user = User.Create(email, "bcrypt-hash");
+        var user = User.Create(email, "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Assert
         user.Email.Should().Be("ana@example.com");
@@ -29,7 +29,7 @@ public class UserTests
         var passwordHash = "bcrypt-hash";
 
         // Act
-        var act = () => User.Create(email, passwordHash);
+        var act = () => User.Create(email, passwordHash, DateTimeOffset.UnixEpoch);
 
         // Assert
         act.Should().Throw<DomainException>().WithMessage(expectedMessage);
@@ -42,7 +42,7 @@ public class UserTests
         var email = new string('a', User.MaxEmailLength - "@x.io".Length + 1) + "@x.io";
 
         // Act
-        var act = () => User.Create(email, "bcrypt-hash");
+        var act = () => User.Create(email, "bcrypt-hash", DateTimeOffset.UnixEpoch);
 
         // Assert
         email.Should().HaveLength(257);
@@ -59,7 +59,7 @@ public class UserTests
         var email = "ana@example.com";
 
         // Act
-        var act = () => User.Create(email, passwordHash);
+        var act = () => User.Create(email, passwordHash, DateTimeOffset.UnixEpoch);
 
         // Assert
         act.Should().Throw<DomainException>().WithMessage("Password hash is required.");
@@ -77,5 +77,35 @@ public class UserTests
 
         // Assert
         result.Should().Be(expected);
+    }
+
+    [Fact]
+    public void CreateFromEntra_ValidObjectId_HasNoEmailOrPassword()
+    {
+        // Arrange
+        var objectId = Guid.NewGuid();
+
+        // Act
+        var user = User.CreateFromEntra(objectId, "  Ana  ", DateTimeOffset.UnixEpoch);
+
+        // Assert
+        user.EntraObjectId.Should().Be(objectId);
+        user.DisplayName.Should().Be("Ana");
+        user.Email.Should().BeNull();
+        user.PasswordHash.Should().BeNull();
+        user.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CreateFromEntra_EmptyObjectId_ThrowsDomainException()
+    {
+        // Arrange
+        var objectId = Guid.Empty;
+
+        // Act
+        var act = () => User.CreateFromEntra(objectId, "Ana", DateTimeOffset.UnixEpoch);
+
+        // Assert
+        act.Should().Throw<DomainException>().WithMessage("EntraObjectId is required.");
     }
 }

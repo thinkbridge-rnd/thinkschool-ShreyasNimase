@@ -82,7 +82,7 @@ npm start
 - Mutate aggregates only through the aggregate root (e.g. `collection.AddItem(quoteId, clock.UtcNow)`), never by touching child collections directly.
 - Aggregates enforce their own invariants. They throw `DomainException` (or return a domain error, as `Quote` does) when broken. `GlobalExceptionHandler` turns `DomainException` into a 400 `ProblemDetails`, or a 400 `ValidationProblemDetails` when it carries a `Field` (bad input, like the collection name). `QuoteResult` carries a `Field` the same way.
 - Value objects are immutable (`CollectionItem` is a record).
-- Repositories hide EF Core from the domain. Endpoints don't use `DbContext` directly. Known exception: the `/login` handler in `AuthEndpoints.cs` still injects `QuoteDbContext` (no user repository yet). Don't copy that pattern. TODO: move it behind a repository.
+- Repositories hide EF Core from the domain. Endpoints don't use `DbContext` directly.
 - Errors return `ProblemDetails`; validation errors return `ValidationProblemDetails` (`Results.ValidationProblem`). Never return raw exception messages.
 
 ## Database (EF Core)

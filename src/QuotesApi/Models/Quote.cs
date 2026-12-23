@@ -14,9 +14,9 @@ public sealed class Quote
     public string Text { get; private set; } = "";
     public DateTime CreatedAtUtc { get; private set; }
     public bool IsDeleted { get; private set; }
-    public string OwnerId { get; private set; } = "";
+    public Guid OwnerId { get; private set; }
 
-    public static QuoteResult Create(string? author, string? text, DateTime createdAtUtc, string? ownerId)
+    public static QuoteResult Create(string? author, string? text, DateTime createdAtUtc, Guid? ownerId)
     {
         author = author?.Trim() ?? "";
         text = text?.Trim() ?? "";
@@ -25,11 +25,11 @@ public sealed class Quote
             return new QuoteResult(null, "author", $"Author must be 1 to {MaxAuthorLength} characters.");
         if (text.Length < 1 || text.Length > MaxTextLength)
             return new QuoteResult(null, "text", $"Text must be 1 to {MaxTextLength} characters.");
-        if (string.IsNullOrWhiteSpace(ownerId))
+        if (ownerId is not { } owner || owner == Guid.Empty)
             return new QuoteResult(null, "ownerId", "OwnerId is required.");
 
         return new QuoteResult(
-            new Quote { Author = author, Text = text, CreatedAtUtc = createdAtUtc, OwnerId = ownerId },
+            new Quote { Author = author, Text = text, CreatedAtUtc = createdAtUtc, OwnerId = owner },
             null,
             null);
     }

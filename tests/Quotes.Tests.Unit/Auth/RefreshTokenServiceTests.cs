@@ -53,7 +53,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var oldToken = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -85,7 +85,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var familyId = Guid.NewGuid();
@@ -118,7 +118,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));
@@ -145,7 +145,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var token = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -171,7 +171,7 @@ public class RefreshTokenServiceTests
         var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
         var sut = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
 
-        var user = User.Create("ana@example.com", "bcrypt-hash");
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var token = RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7));
@@ -185,6 +185,74 @@ public class RefreshTokenServiceTests
         // Assert
         token.RevokedAt.Should().Be(now.AddHours(1));
         token.WasRotated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RotateAsync_TokenRotatedConcurrently_RevokesWholeFamily()
+    {
+        // Arrange
+        await using var db = NewInMemoryDb();
+        await using var otherDb = new QuoteDbContext(new DbContextOptionsBuilder<QuoteDbContext>()
+            .UseSqlite(db.Database.GetDbConnection())
+            .Options);
+        var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        var clock = new FakeClock(now);
+        var tokens = Substitute.For<ITokenService>();
+        tokens.CreateTokens(Arg.Any<User>()).Returns(
+            new TokenPair("access", "refresh-2", 900), new TokenPair("access", "refresh-3", 900));
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
+        var first = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
+        var second = new RefreshTokenService(otherDb, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
+
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));
+        await db.SaveChangesAsync();
+        await otherDb.RefreshTokens.ToListAsync();   // the second request reads the token before the first changes it
+        await first.RotateAsync("refresh-1", CancellationToken.None);
+
+        // Act
+        var result = await second.RotateAsync("refresh-1", CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(RefreshStatus.ReuseDetected);
+        var family = await db.RefreshTokens.AsNoTracking().ToListAsync();
+        family.Should().HaveCount(2);
+        family.Should().OnlyContain(t => t.RevokedAt != null);
+    }
+
+    [Fact]
+    public async Task RevokeAsync_TokenRotatedConcurrently_RevokesWholeFamily()
+    {
+        // Arrange
+        await using var db = NewInMemoryDb();
+        await using var otherDb = new QuoteDbContext(new DbContextOptionsBuilder<QuoteDbContext>()
+            .UseSqlite(db.Database.GetDbConnection())
+            .Options);
+        var now = new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        var clock = new FakeClock(now);
+        var tokens = Substitute.For<ITokenService>();
+        tokens.CreateTokens(Arg.Any<User>()).Returns(new TokenPair("access", "refresh-2", 900));
+        var options = new FakeOptionsSnapshot<JwtOptions>(new JwtOptions { RefreshTokenLifetime = TimeSpan.FromDays(7) });
+        var refreshing = new RefreshTokenService(db, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
+        var loggingOut = new RefreshTokenService(otherDb, tokens, clock, options, NullLogger<RefreshTokenService>.Instance);
+
+        var user = User.Create("ana@example.com", "bcrypt-hash", DateTimeOffset.UnixEpoch);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        db.RefreshTokens.Add(RefreshToken.Create(RefreshTokenService.Hash("refresh-1"), user.Id, Guid.NewGuid(), now, now.AddDays(7)));
+        await db.SaveChangesAsync();
+        await otherDb.RefreshTokens.ToListAsync();   // logout reads the token before the refresh changes it
+        await refreshing.RotateAsync("refresh-1", CancellationToken.None);
+
+        // Act
+        await loggingOut.RevokeAsync("refresh-1", CancellationToken.None);
+
+        // Assert
+        var family = await db.RefreshTokens.AsNoTracking().ToListAsync();
+        family.Should().HaveCount(2);
+        family.Should().OnlyContain(t => t.RevokedAt != null);
     }
 
     [Fact]

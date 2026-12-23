@@ -6,21 +6,23 @@ public class CollectionTests
 {
     private static readonly DateTimeOffset _now = DateTimeOffset.UnixEpoch;
 
-    private static Collection NewCollection() => new("My favourites", "owner-1");
+    private static readonly Guid _owner = Guid.NewGuid();
+
+    private static Collection NewCollection() => new("My favourites", _owner);
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(null)]
     public void Empty_name_throws(string? name) =>
-        Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
+        Assert.Throws<DomainException>(() => new Collection(name, _owner));
 
     [Theory]
     [InlineData("ab")]
     [InlineData("  ab  ")]
     public void Name_shorter_than_3_chars_throws(string name)
     {
-        var ex = Assert.Throws<DomainException>(() => new Collection(name, "owner-1"));
+        var ex = Assert.Throws<DomainException>(() => new Collection(name, _owner));
 
         Assert.Contains("3", ex.Message);
     }
@@ -28,19 +30,17 @@ public class CollectionTests
     [Fact]
     public void Name_longer_than_80_chars_throws()
     {
-        var ex = Assert.Throws<DomainException>(() => new Collection(new string('a', 81), "owner-1"));
+        var ex = Assert.Throws<DomainException>(() => new Collection(new string('a', 81), _owner));
 
         Assert.Contains("80", ex.Message);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Create_BlankOwner_ThrowsDomainException(string? ownerId)
+    [Fact]
+    public void Create_MissingOwner_ThrowsDomainException()
     {
         // Arrange
         const string name = "My favourites";
+        Guid? ownerId = null;
 
         // Act
         var ex = Assert.Throws<DomainException>(() => new Collection(name, ownerId));
@@ -84,5 +84,32 @@ public class CollectionTests
         collection.RemoveItem(1);
 
         Assert.Empty(collection.Items);
+    }
+
+    [Fact]
+    public void AddItem_NewQuote_IncrementsVersion()
+    {
+        // Arrange
+        var collection = NewCollection();
+
+        // Act
+        collection.AddItem(1, _now);
+
+        // Assert
+        Assert.Equal(1, collection.Version);
+    }
+
+    [Fact]
+    public void RemoveItem_ExistingQuote_IncrementsVersion()
+    {
+        // Arrange
+        var collection = NewCollection();
+        collection.AddItem(1, _now);
+
+        // Act
+        collection.RemoveItem(1);
+
+        // Assert
+        Assert.Equal(2, collection.Version);
     }
 }

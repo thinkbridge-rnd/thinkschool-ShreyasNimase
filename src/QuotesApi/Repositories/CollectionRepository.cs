@@ -15,7 +15,23 @@ public class CollectionRepository(QuoteDbContext db) : ICollectionRepository
         await db.SaveChangesAsync(ct);
     }
 
-    public Task UpdateAsync(Collection collection, CancellationToken ct) => db.SaveChangesAsync(ct);
+    public async Task UpdateAsync(Collection collection, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // A duplicate item fails on the primary key before the version check, so look at the version.
+            var stored = await db.Collections.AsNoTracking()
+                .Where(c => c.Id == collection.Id).Select(c => c.Version).SingleOrDefaultAsync(ct);
+            if (stored == db.Entry(collection).Property(c => c.Version).OriginalValue)
+                throw;
+
+            throw new DbUpdateConcurrencyException("Collection changed by another request.", ex);
+        }
+    }
 
     public async Task DeleteAsync(Collection collection, CancellationToken ct)
     {

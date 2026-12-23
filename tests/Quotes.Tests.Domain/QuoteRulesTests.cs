@@ -5,7 +5,7 @@ namespace Quotes.Tests.Domain;
 public class QuoteRulesTests
 {
     private static readonly DateTime _now = DateTime.UnixEpoch;
-    private const string _owner = "user-1";
+    private static readonly Guid _owner = Guid.NewGuid();
 
     private static Quote NewQuote() => Quote.Create("Ada", "Hello", _now, _owner).Quote!;
 
@@ -82,13 +82,10 @@ public class QuoteRulesTests
         Assert.False(result.Quote.IsDeleted);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(null)]
-    public void Missing_owner_returns_error(string? ownerId)
+    [Fact]
+    public void Missing_owner_returns_error()
     {
-        var result = Quote.Create("Ada", "Hello", _now, ownerId);
+        var result = Quote.Create("Ada", "Hello", _now, null);
 
         Assert.Null(result.Quote);
         Assert.Contains("OwnerId", result.Error);

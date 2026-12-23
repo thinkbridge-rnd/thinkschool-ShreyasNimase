@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore;
 using QuotesApi.Auth;
-using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
+using QuotesApi.Repositories;
+using QuotesApi.Time;
 
 namespace QuotesApi.Endpoints;
 
@@ -15,8 +15,8 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth").AllowAnonymous();
 
-        group.MapPost("/login", async (LoginRequest request, QuoteDbContext db,
-            IRefreshTokenService refreshTokens, CancellationToken ct) =>
+        group.MapPost("/login", async (LoginRequest request, IUserRepository users,
+            IRefreshTokenService refreshTokens, IClock clock, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (string.IsNullOrWhiteSpace(request.Email)) errors["email"] = ["email is required."];
@@ -24,16 +24,19 @@ public static class AuthEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var email = User.NormalizeEmail(request.Email);
-            var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
+            var user = await users.FindByEmailAsync(email, ct);
 
-            if (user is null)
+            if (user?.PasswordHash is null)
             {
                 BCrypt.Net.BCrypt.Verify(request.Password, _dummyHash);
                 return Results.Unauthorized();
             }
 
-            if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+            if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash) || !user.IsActive)
                 return Results.Unauthorized();
+
+            user.RecordLogin(clock.UtcNow);
+            await users.SaveChangesAsync(ct);
 
             var t = await refreshTokens.IssueAsync(user, Guid.NewGuid(), ct);
             return Results.Ok(new LoginResponse(t.AccessToken, t.RefreshToken, t.ExpiresIn));

@@ -1,10 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using QuotesApi.Models;
 
 namespace QuotesApi.Data;
 
 public class QuoteDbContext : DbContext
 {
+    // The database drops DateTimeKind, so restore UTC on read.
+    private static readonly ValueConverter<DateTime, DateTime> _asUtc =
+        new(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
     public QuoteDbContext(DbContextOptions<QuoteDbContext> options) : base(options)
     {
     }
@@ -27,28 +32,39 @@ public class QuoteDbContext : DbContext
         {
             entity.Property(q => q.Author).HasMaxLength(Quote.MaxAuthorLength).IsRequired();
             entity.Property(q => q.Text).HasMaxLength(Quote.MaxTextLength).IsRequired();
-            entity.Property(q => q.OwnerId).IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(q => q.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            entity.Property(q => q.CreatedAtUtc).HasConversion(_asUtc);
             entity.HasQueryFilter(q => !q.IsDeleted);
         });
 
         modelBuilder.Entity<Collection>(entity =>
 {
     entity.Property(c => c.Name).HasMaxLength(80).IsRequired();
-    entity.Property(c => c.OwnerId).IsRequired();
+    entity.HasOne<User>().WithMany().HasForeignKey(c => c.OwnerId).OnDelete(DeleteBehavior.Restrict);
+    entity.Property(c => c.Version).IsConcurrencyToken();
     entity.OwnsMany(c => c.Items, items =>
     {
         items.WithOwner().HasForeignKey("CollectionId");
         items.HasKey("CollectionId", nameof(CollectionItem.QuoteId));
         // Without this, EF makes the int key part IDENTITY on SQL Server and inserts fail.
         items.Property(i => i.QuoteId).ValueGeneratedNever();
+        items.Property(i => i.AddedAt).HasConversion(_asUtc);
+        items.HasOne<Quote>()
+            .WithMany()
+            .HasForeignKey(i => i.QuoteId)
+            .OnDelete(DeleteBehavior.Restrict);
     });
 });
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength).IsRequired();
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_Users_HasCredential", "PasswordHash IS NOT NULL OR EntraObjectId IS NOT NULL"));
+            entity.Property(u => u.Email).HasMaxLength(User.MaxEmailLength);
             entity.HasIndex(u => u.Email).IsUnique();
-            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.Property(u => u.PasswordHash).HasMaxLength(User.MaxPasswordHashLength).IsUnicode(false);
+            entity.HasIndex(u => u.EntraObjectId).IsUnique();
+            entity.Property(u => u.DisplayName).HasMaxLength(User.MaxDisplayNameLength);
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>
@@ -56,6 +72,7 @@ public class QuoteDbContext : DbContext
             entity.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
             entity.HasIndex(t => t.TokenHash).IsUnique();
             entity.HasIndex(t => t.FamilyId);
+            entity.Property(t => t.RevokedAt).IsConcurrencyToken();
             entity.Property(t => t.ReplacedByTokenHash).HasMaxLength(64);
 
             entity.HasOne<User>()
