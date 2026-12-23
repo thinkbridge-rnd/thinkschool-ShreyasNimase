@@ -15,21 +15,19 @@ import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { Auth } from '../../../core/auth/auth';
+import { toAppError } from '../../../core/errors/app-error';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 import { QuoteDetail } from '../quote-detail/quote-detail';
 import { QuoteForm } from '../quote-form/quote-form';
-import { QuoteFormSignal } from '../quote-form-signal/quote-form-signal';
 
 export type LoadStatus = 'loading' | 'error' | 'success';
-
-export type FormVariant = 'reactive' | 'signal';
 
 const PAGE_SIZE = 20;
 
 @Component({
   selector: 'app-quote-list',
-  imports: [QuoteDetail, QuoteForm, QuoteFormSignal, RouterLink],
+  imports: [QuoteDetail, QuoteForm, RouterLink],
   templateUrl: './quote-list.html',
   styleUrls: ['./quote-list.css', './quote-list-header.css'],
 })
@@ -49,7 +47,6 @@ export class QuoteList {
   private page = 1;
 
   readonly formOpen = signal(false);
-  readonly formVariant = signal<FormVariant>('reactive');
 
   readonly userName = computed(() => this.auth.email().split('@')[0]);
   readonly loggedOut = signal(false);
@@ -57,12 +54,13 @@ export class QuoteList {
   readonly quotes = signal<Quote[]>([]);
   readonly query = signal('');
   readonly status = signal<LoadStatus>('loading');
+  readonly loadError = signal('');
 
   readonly selectedId = signal<number | null>(null);
 
   readonly hasMore = signal(false);
   readonly loadingMore = signal(false);
-  readonly moreError = signal(false);
+  readonly moreError = signal('');
 
   readonly visibleQuotes = computed(() => {
     const term = this.query().trim().toLowerCase();
@@ -99,7 +97,7 @@ export class QuoteList {
     this.request?.unsubscribe();
     this.moreRequest?.unsubscribe();
     this.loadingMore.set(false);
-    this.moreError.set(false);
+    this.moreError.set('');
     this.status.set('loading');
     this.request = this.api.getPage(1, PAGE_SIZE).subscribe({
       next: (quotes) => {
@@ -112,7 +110,10 @@ export class QuoteList {
         }
         this.status.set('success');
       },
-      error: () => this.status.set('error'),
+      error: (error: unknown) => {
+        this.loadError.set(toAppError(error).message);
+        this.status.set('error');
+      },
     });
   }
 
@@ -122,7 +123,7 @@ export class QuoteList {
     }
     const nextPage = this.page + 1;
     this.loadingMore.set(true);
-    this.moreError.set(false);
+    this.moreError.set('');
     this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE).subscribe({
       next: (quotes) => {
         this.page = nextPage;
@@ -131,9 +132,9 @@ export class QuoteList {
         this.quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
         this.loadingMore.set(false);
       },
-      error: () => {
+      error: (error: unknown) => {
         this.loadingMore.set(false);
-        this.moreError.set(true);
+        this.moreError.set(toAppError(error).message);
       },
     });
   }
@@ -165,7 +166,7 @@ export class QuoteList {
   private openForm(): void {
     this.loggedOut.set(false);
     this.formOpen.set(true);
-    this.focus(this.formVariant() === 'signal' ? '#sf-quote-author' : '#quote-author');
+    this.focus('#quote-author');
   }
 
   private focus(selector: string): void {

@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   ElementRef,
@@ -19,6 +18,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 
 import { Auth } from '../../../core/auth/auth';
+import { toAppError } from '../../../core/errors/app-error';
 
 type FieldName = 'email' | 'password';
 
@@ -96,7 +96,7 @@ export class Login implements OnInit {
       error: (error: unknown) => {
         this.submitting.set(false);
         this.errorMessage.set(
-          error instanceof HttpErrorResponse && error.status === 401
+          toAppError(error).kind === 'unauthorized'
             ? 'The email or password is wrong.'
             : "We couldn't sign you in. Check your connection and try again.",
         );

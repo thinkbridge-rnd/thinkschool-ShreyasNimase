@@ -30,7 +30,7 @@ The two `GET` calls are anonymous. `POST` needs a signed-in user (see "Adding a 
 | Call | Used for | Notes |
 | --- | --- | --- |
 | `GET /api/quotes?page=1&size=20` | The list | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, oldest first. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The API gives no total count. |
-| `GET /api/quotes/{id}` | The detail | One `{ id, author, text, createdAtUtc }`. A missing or soft-deleted quote is a 404 with an empty body. |
+| `GET /api/quotes/{id}` | The detail | One `{ id, author, text, createdAtUtc }`. A missing or soft-deleted quote is a 404 with a `ProblemDetails` body (401 and 403 too). |
 | `POST /api/auth/login`, `refresh`, `logout` | Sign in and out | Login takes `{ email, password }`; login and refresh return `{ access_token, refresh_token, expires_in }`. |
 | `POST /api/quotes` | The form | Body `{ author, text }`, each 1 to 200 and 1 to 1000 characters after trimming. 201 with the saved quote. 400 has `errors.author` or `errors.text` (first failing field only). 401 without a valid token, 403 without `quotes.write`. |
 
@@ -52,11 +52,12 @@ Routes: `/` (also `/quotes`) is the public list; `/login?returnUrl=…&reason=ad
 
 - **List:** loads page 1 (20 quotes). **Load more** fetches the next page and appends it. A page shorter than 20 ends the list, and ids already loaded are skipped. Refresh goes back to page 1.
 - **Create:** a typed reactive form with the same limits as the API. Errors show after a field is left or on submit, focus moves to the first invalid field, a second submit is ignored while saving, and the list reloads page 1 on success. Server error text is never shown.
-- **Create (Signal Forms):** the same form rebuilt with the experimental Signal Forms API (Angular 21.2) for comparison. A temporary "Reactive form | Signal Forms" toggle above the form switches between the two; only one is shown at a time. It behaves the same, but the built-in `required` and `maxLength` do not trim, so it uses its own trimmed-length check. Signal Forms adds no ARIA attributes, so those are written by hand. Remove the toggle and one of the two forms once the comparison is done.
 - **Search:** filters the quotes that are already loaded, by author or text. It does not search the database, and the page says so while more pages exist.
 - **Selection:** each quote is a button (`aria-pressed` marks the selected one). Selecting one shows it in the detail panel: text, author, id and created date.
 - **Stale responses:** a newer selection cancels the older request, so an old quote never shows under a new selection. A newer Refresh cancels an older one too.
 - **States:** both the list and the detail handle loading, error (with Try again), empty and success. The detail also has "Select a quote" before any selection and a separate message for 404 (no retry). Raw server errors are never shown.
+- **Errors:** an interceptor turns every failed request into an `AppError` (`kind`, `status`, a fixed friendly `message`, and field `errors` on a 400). Components show the message; server text is never shown.
+- **Retry:** only `GET`, only on status 0, 502, 503 or 504, up to 3 times, waiting about 0.5, 1 and 2 seconds with jitter. With `npm start`, a stopped API reaches the app as a 500 from the dev proxy, so it is not retried.
 - **Layout:** the page is one screen tall and only the list scrolls. Detail and list sit side by side from 48rem wide and stack (detail first) below that, down to 360px.
 - **Accessibility:** real buttons, visible focus, `role="status"` for loading and counts, `role="alert"` for errors, a spinner that stops under `prefers-reduced-motion`. Text colours were checked for WCAG AA contrast.
 
@@ -69,12 +70,12 @@ src/app/
 │   └── login/         the /login page
 ├── core/
 │   ├── auth/          session tokens in memory
-│   └── interceptors/  adds the token to /api/ requests
+│   ├── errors/        AppError and the HttpErrorResponse mapper
+│   └── interceptors/  error mapping, token on /api/ requests, GET retry
 └── features/quotes/
     ├── data/          quote.model.ts, quotes-api.ts (getPage, getQuote, create)
     ├── quote-list/    the list, search, selection, paging
     ├── quote-form/    the create form (reactive forms)
-    ├── quote-form-signal/  the same form with Signal Forms (comparison)
     └── quote-detail/  the detail panel (input id, state signal, switchMap)
 ```
 
@@ -82,7 +83,7 @@ Colours and shared state colours are CSS variables in `src/styles.css`.
 
 ## Tests
 
-Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states, selection, paging, and the detail states (loading, success, 404, other error, retry, a selection that replaces a pending one, and `parseUtc`), both create forms, sign-in and the auth interceptor.
+Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states, selection, paging, and the detail states (loading, success, 404, other error, retry, a selection that replaces a pending one, and `parseUtc`), the create form, sign-in, the error mapper and the auth and retry interceptors.
 
 ## Known limits
 

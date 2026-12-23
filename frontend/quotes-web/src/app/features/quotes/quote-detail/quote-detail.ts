@@ -1,9 +1,9 @@
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EMPTY, catchError, map, of, switchMap } from 'rxjs';
 
+import { toAppError } from '../../../core/errors/app-error';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 
@@ -11,8 +11,8 @@ export type DetailState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'success'; quote: Quote }
-  | { status: 'notFound' }
-  | { status: 'error' };
+  | { status: 'notFound'; message: string }
+  | { status: 'error'; message: string };
 
 /** An outcome tagged with the request it answers, so it can never be shown for another one. */
 interface DetailResult {
@@ -24,11 +24,10 @@ interface DetailResult {
 const IDLE: DetailState = { status: 'idle' };
 const LOADING: DetailState = { status: 'loading' };
 
-/** The API answers 404 for a missing or soft-deleted quote; everything else is a generic failure. */
+/** The API answers 404 for a missing or soft-deleted quote, and retrying that can't help. */
 function toErrorState(error: unknown): DetailState {
-  return error instanceof HttpErrorResponse && error.status === 404
-    ? { status: 'notFound' }
-    : { status: 'error' };
+  const { kind, message } = toAppError(error);
+  return { status: kind === 'notFound' ? 'notFound' : 'error', message };
 }
 
 /**
@@ -99,6 +98,11 @@ export class QuoteDetail {
   readonly quote = computed(() => {
     const state = this.state();
     return state.status === 'success' ? state.quote : null;
+  });
+
+  readonly errorMessage = computed(() => {
+    const state = this.state();
+    return state.status === 'error' || state.status === 'notFound' ? state.message : '';
   });
 
   /** The created instant of the shown quote, or null when none is shown. */

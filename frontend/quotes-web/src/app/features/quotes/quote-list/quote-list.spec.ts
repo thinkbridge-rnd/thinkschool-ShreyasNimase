@@ -1,9 +1,10 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By, Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
+import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Auth } from '../../../core/auth/auth';
 import { Quote } from '../data/quote.model';
 import { QuoteForm } from '../quote-form/quote-form';
@@ -21,7 +22,7 @@ describe('QuoteList', () => {
 
   function setup(): QuoteList {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteList);
@@ -105,7 +106,7 @@ describe('QuoteList', () => {
 
       const alert = el().querySelector('[role="alert"]');
       expect(cmp.status()).toBe('error');
-      expect(alert?.textContent).toContain("couldn't load");
+      expect(alert?.textContent).toContain('Something went wrong on our side.');
       expect(el().textContent).not.toContain('SQL exploded');
 
       (alert?.querySelector('button') as HTMLButtonElement).click();
@@ -333,7 +334,7 @@ describe('QuoteList', () => {
       expect(cmp.quotes()).toHaveLength(20);
       expect(cmp.status()).toBe('success');
       const alert = el().querySelector('[role="alert"]');
-      expect(alert?.textContent).toContain("couldn't load more");
+      expect(alert?.textContent).toContain('Something went wrong on our side.');
       expect(el().textContent).not.toContain('SQL exploded');
 
       (alert?.querySelector('button') as HTMLButtonElement).click();

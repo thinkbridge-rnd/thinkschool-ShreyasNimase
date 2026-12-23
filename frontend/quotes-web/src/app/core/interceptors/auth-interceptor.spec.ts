@@ -47,6 +47,9 @@ describe('authInterceptor', () => {
 
     client.get('https://example.com/api/quotes').subscribe();
     expect(header('https://example.com/api/quotes')).toBeNull();
+
+    client.get('//example.com/api/quotes').subscribe();
+    expect(header('//example.com/api/quotes')).toBeNull();
   });
 
   it('intercept_signedOut_addsNoHeader', () => {

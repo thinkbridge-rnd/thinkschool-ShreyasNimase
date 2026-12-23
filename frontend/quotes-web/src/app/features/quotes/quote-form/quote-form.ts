@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   ElementRef,
@@ -19,6 +18,7 @@ import {
   ValidatorFn,
 } from '@angular/forms';
 
+import { toAppError } from '../../../core/errors/app-error';
 import { QuotesApi } from '../data/quotes-api';
 
 // Keep in step with Quote.MaxAuthorLength and Quote.MaxTextLength in the API.
@@ -145,27 +145,14 @@ export class QuoteForm {
   }
 
   private handleError(error: unknown): void {
-    const status = error instanceof HttpErrorResponse ? error.status : 0;
-    if (status === 400 && this.markServerErrors(error as HttpErrorResponse)) {
-      this.focusFirstInvalid();
+    const { errors, message } = toAppError(error);
+    const names = (['author', 'text'] as const).filter((name) => errors?.[name] !== undefined);
+    if (names.length === 0) {
+      this.errorMessage.set(message);
       return;
     }
-    if (status === 401) {
-      this.errorMessage.set(
-        'You are not signed in, or your session has ended. Log in and try again.',
-      );
-    } else if (status === 403) {
-      this.errorMessage.set('Your account is not allowed to add quotes.');
-    } else {
-      this.errorMessage.set("We couldn't add the quote. Please try again.");
-    }
-  }
-
-  private markServerErrors(response: HttpErrorResponse): boolean {
-    const errors = (response.error as { errors?: Record<string, unknown> } | null)?.errors;
-    const names = (['author', 'text'] as const).filter((name) => errors?.[name] !== undefined);
     names.forEach((name) => this.form.controls[name].setErrors({ server: true }));
-    return names.length > 0;
+    this.focusFirstInvalid();
   }
 
   private focusFirstInvalid(): void {
