@@ -15,6 +15,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { Auth } from '../../../core/auth/auth';
+import { toAppError } from '../../../core/errors/app-error';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 import { QuoteDetail } from '../quote-detail/quote-detail';
@@ -53,12 +54,13 @@ export class QuoteList {
   readonly quotes = signal<Quote[]>([]);
   readonly query = signal('');
   readonly status = signal<LoadStatus>('loading');
+  readonly loadError = signal('');
 
   readonly selectedId = signal<number | null>(null);
 
   readonly hasMore = signal(false);
   readonly loadingMore = signal(false);
-  readonly moreError = signal(false);
+  readonly moreError = signal('');
 
   readonly visibleQuotes = computed(() => {
     const term = this.query().trim().toLowerCase();
@@ -95,7 +97,7 @@ export class QuoteList {
     this.request?.unsubscribe();
     this.moreRequest?.unsubscribe();
     this.loadingMore.set(false);
-    this.moreError.set(false);
+    this.moreError.set('');
     this.status.set('loading');
     this.request = this.api.getPage(1, PAGE_SIZE).subscribe({
       next: (quotes) => {
@@ -108,7 +110,10 @@ export class QuoteList {
         }
         this.status.set('success');
       },
-      error: () => this.status.set('error'),
+      error: (error: unknown) => {
+        this.loadError.set(toAppError(error).message);
+        this.status.set('error');
+      },
     });
   }
 
@@ -118,7 +123,7 @@ export class QuoteList {
     }
     const nextPage = this.page + 1;
     this.loadingMore.set(true);
-    this.moreError.set(false);
+    this.moreError.set('');
     this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE).subscribe({
       next: (quotes) => {
         this.page = nextPage;
@@ -127,9 +132,9 @@ export class QuoteList {
         this.quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
         this.loadingMore.set(false);
       },
-      error: () => {
+      error: (error: unknown) => {
         this.loadingMore.set(false);
-        this.moreError.set(true);
+        this.moreError.set(toAppError(error).message);
       },
     });
   }

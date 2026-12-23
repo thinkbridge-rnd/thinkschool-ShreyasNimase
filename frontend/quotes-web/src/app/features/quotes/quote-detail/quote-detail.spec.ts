@@ -1,7 +1,8 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
 import { QuoteDetail, parseUtc } from './quote-detail';
 
@@ -24,7 +25,7 @@ describe('QuoteDetail', () => {
 
   function setup(): QuoteDetail {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteDetail);
@@ -123,7 +124,7 @@ describe('QuoteDetail', () => {
     await fixture.whenStable();
 
     expect(cmp.state().status).toBe('notFound');
-    expect(alertEl()?.textContent).toContain("couldn't find that quote");
+    expect(alertEl()?.textContent).toContain("couldn't find that");
     expect(retryButton()).toBeNull();
   });
 
@@ -137,7 +138,7 @@ describe('QuoteDetail', () => {
     await fixture.whenStable();
 
     expect(cmp.state().status).toBe('error');
-    expect(alertEl()?.textContent).toContain("couldn't load this quote");
+    expect(alertEl()?.textContent).toContain('Something went wrong on our side.');
     expect(alertEl()?.textContent).not.toContain("couldn't find");
     expect(retryButton()?.textContent).toContain('Try again');
     expect(el().textContent).not.toContain('SQL exploded');

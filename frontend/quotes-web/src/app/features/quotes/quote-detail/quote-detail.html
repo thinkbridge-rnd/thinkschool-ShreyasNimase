@@ -35,12 +35,12 @@
     }
     @case ('notFound') {
       <div role="alert" class="detail__notice">
-        <p>We couldn't find that quote. It may have been removed.</p>
+        <p>{{ errorMessage() }}</p>
       </div>
     }
     @case ('error') {
       <div role="alert" class="detail__error">
-        <p>We couldn't load this quote. Please try again.</p>
+        <p>{{ errorMessage() }}</p>
         <button type="button" class="detail__retry" (click)="retry()">Try again</button>
       </div>
     }

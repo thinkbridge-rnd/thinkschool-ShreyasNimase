@@ -1,7 +1,8 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { QuoteForm } from './quote-form';
 
 describe('QuoteForm', () => {
@@ -11,7 +12,7 @@ describe('QuoteForm', () => {
 
   async function setup(): Promise<void> {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteForm);
@@ -208,10 +209,10 @@ describe('QuoteForm', () => {
   });
 
   it.each([
-    [400, 'add the quote'],
+    [400, "weren't accepted"],
     [401, 'Log in and try again'],
-    [403, 'not allowed to add quotes'],
-    [500, 'add the quote'],
+    [403, 'not allowed to do that'],
+    [500, 'went wrong on our side'],
   ])('submit_status%i_showsFriendlyAlertAndKeepsInput', async (status, message) => {
     await setup();
 
