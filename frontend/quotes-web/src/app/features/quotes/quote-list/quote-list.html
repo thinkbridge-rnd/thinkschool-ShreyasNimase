@@ -44,28 +44,7 @@
     <button type="button" class="quotes__close" aria-label="Close form" (click)="closeForm()">
       <span aria-hidden="true">✕</span>
     </button>
-    <!-- Day 14 comparison aid: remove this toggle and the Signal Forms branch once compared. -->
-    <div class="quotes__variant" role="group" aria-label="Form version">
-      <button
-        type="button"
-        [attr.aria-pressed]="formVariant() === 'reactive'"
-        (click)="formVariant.set('reactive')"
-      >
-        Reactive form
-      </button>
-      <button
-        type="button"
-        [attr.aria-pressed]="formVariant() === 'signal'"
-        (click)="formVariant.set('signal')"
-      >
-        Signal Forms
-      </button>
-    </div>
-    @if (formVariant() === 'signal') {
-      <app-quote-form-signal (created)="load()" />
-    } @else {
-      <app-quote-form (created)="load()" />
-    }
+    <app-quote-form (created)="load()" />
   </div>
 
   <div class="quotes__layout">
