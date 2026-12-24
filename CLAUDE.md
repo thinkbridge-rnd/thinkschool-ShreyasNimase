@@ -77,6 +77,7 @@ npm start
 - Use `IClock`, not `DateTime.UtcNow` or `DateTimeOffset.UtcNow`, so tests can fix time. `SystemClock` is the only place allowed to read the real clock.
 - Keep `Program.cs` thin. Put wiring in extension methods such as `AddInfrastructure()`, `AddJwtAuth()` and `MapQuoteEndpoints()` (in `Extensions/` and `Endpoints/`).
 - Prefer small methods and early returns. Don't leave commented-out code or unused usings.
+- Give `int` id route parameters a route constraint (`"/{id:int}"`), so a bad value is a 404, not a binding error.
 - NuGet versions live only in `Directory.Packages.props` (central package management). Project files say which package, never which version. Pin exact versions, no floating ones (`10.0.*`).
 
 ## Architecture and domain
@@ -128,6 +129,9 @@ npm start
 - Tag tests that need a provider with `[Trait("Db", "Sqlite")]` or `[Trait("Db", "SqlServer")]`, and E2E with `[Trait("Category", "E2E")]`.
 - Name new tests `Method_StateUnderTest_ExpectedBehavior`. Use Arrange / Act / Assert. Some older tests use other names; don't rename them.
 - Be explicit in each test. No hidden setup methods. The one shared fixture is the SQL Server container (`SqlServerContainerFixture`). Use `[Theory]` with `[InlineData]` for parameterized cases.
+- Run a new test before the fix and see it fail for the right reason, then fix and run it again.
+- Integration tests run as `Testing`, `dotnet run` as `Development`, and some responses differ (bad route values and binding errors). When a status code matters, check the running API too.
+- An anonymous request to a path that matches no route gets 401 (fallback policy), not 404. Test a 404 for an unknown route with a signed-in client.
 - Every bug fix gets a test that fails before the fix and passes after.
 - Don't write tests only to raise coverage. Test behavior that could really regress.
 - Never delete or weaken a failing test to make the build pass. Fix the cause or ask me.
@@ -142,15 +146,16 @@ frontend/quotes-web/
 ├── proxy.conf.json          dev only: /api -> http://localhost:5011
 └── src/app/
     ├── app.ts, app.config.ts, app.routes.ts
-    ├── core/                app-wide singletons: auth/, interceptors/, errors/
+    ├── core/                app-wide singletons: auth/ (auth, auth-guard, return-url), interceptors/, errors/
     ├── shared/              reusable presentational pieces: ui/
     └── features/
         ├── auth/
         │   └── login/
         └── quotes/
             ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts
-            ├── quote-list/
-            ├── quote-detail/
+            ├── quote-list/          /  (public, eager)
+            ├── quote-detail/        /quotes/:quoteId (sign-in, lazy)
+            ├── quote-new/           /quotes/new (sign-in, lazy)
             ├── quote-form/          reactive forms (the standard)
 ```
 
@@ -166,6 +171,14 @@ frontend/quotes-web/
 - HTTP lives in services under `data/`, not in components. Cancel or ignore stale requests.
 - Follow the CLI file naming (`quote-list.ts`, no `.component` suffix).
 
+### Routing
+- Only the list (home) is eager. Every other page uses `loadComponent`. Never import a lazily routed component by value in an eagerly loaded file: it goes back into the main bundle with no error. After a routing change, check the lazy chunk list in `npm run build`.
+- Order routes: static (`quotes/new`) above param (`quotes/:quoteId`), and `**` last.
+- Guards are functional (`CanActivateFn`) and live in `core/auth/`. They only decide what the user sees; the API still enforces access. Redirect to `/login?returnUrl=`, and validate `returnUrl` with `safeReturnUrl`.
+- Bind route params with `withComponentInputBinding()`. A param is a string and user input: validate it before any request (`parseQuoteId`), and show a friendly message for a bad value.
+- State that must survive navigation goes in a root store (`quotes-store.ts`), not in a routed component. Don't keep one-time flags in `history.state`: it comes back with the Back button.
+- View Transitions: name only the element being opened (unique, like `quote-<id>`), skip them under `prefers-reduced-motion`, and keep the page working where they don't exist.
+
 ### UX and accessibility
 - Every data view handles loading, error (with retry), empty and success.
 - Semantic HTML, visible labels, visible focus, fully keyboard operable, WCAG AA contrast.
@@ -175,7 +188,8 @@ frontend/quotes-web/
 
 ### Frontend testing
 - Vitest (CLI default). Test behavior: computed values, state transitions, error mapping.
-- Use `HttpTestingController` for HTTP. Tests must not call the real API.
+- Use `HttpTestingController` for HTTP. Tests must not call the real API. Because they fake it, they can't catch a renamed route or field: check those against the real API.
+- Test security helpers directly with hostile values (`//evil.example`, `https://…`), not only through a caller. Test guards and route order with the real `routes` in `app.spec.ts`.
 - For accessibility, assert the full list of `aria-*` attributes on the rendered input, so a duplicate or stray attribute fails the test.
 
 ### Frontend security
