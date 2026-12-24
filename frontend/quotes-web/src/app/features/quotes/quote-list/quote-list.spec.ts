@@ -1,13 +1,13 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By, Title } from '@angular/platform-browser';
+import { Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Auth } from '../../../core/auth/auth';
 import { Quote } from '../data/quote.model';
-import { QuoteForm } from '../quote-form/quote-form';
+import { QuotesStore } from '../data/quotes-store';
 import { QuoteList } from './quote-list';
 
 const quotes: Quote[] = [
@@ -19,14 +19,28 @@ const quotes: Quote[] = [
 describe('QuoteList', () => {
   let fixture: ComponentFixture<QuoteList>;
   let http: HttpTestingController;
+  let store: QuotesStore;
 
-  function setup(): QuoteList {
+  function configure(): void {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+      ],
     });
     http = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(QuotesStore);
+  }
+
+  function create(): QuoteList {
     fixture = TestBed.createComponent(QuoteList);
     return fixture.componentInstance;
+  }
+
+  function setup(): QuoteList {
+    configure();
+    return create();
   }
 
   function el(): HTMLElement {
@@ -37,85 +51,52 @@ describe('QuoteList', () => {
     http.expectOne((r) => r.url === '/api/quotes').flush(data);
   }
 
+  function links(): HTMLAnchorElement[] {
+    return Array.from(el().querySelectorAll<HTMLAnchorElement>('a.quotes__item'));
+  }
+
   afterEach(() => http.verify());
-
-  describe('visibleQuotes', () => {
-    it('visibleQuotes_queryEmpty_returnsAllQuotes', () => {
-      const cmp = setup();
-      cmp.quotes.set(quotes);
-      expect(cmp.visibleQuotes()).toHaveLength(3);
-      http.expectOne((r) => r.url === '/api/quotes');
-    });
-
-    it('visibleQuotes_queryChanges_filtersByAuthorOrTextIgnoringCase', () => {
-      const cmp = setup();
-      cmp.quotes.set(quotes);
-
-      cmp.query.set('TURING');
-      expect(cmp.visibleQuotes().map((q) => q.id)).toEqual([2]);
-
-      cmp.query.set('a ship');
-      expect(cmp.visibleQuotes().map((q) => q.id)).toEqual([3]);
-
-      cmp.query.set('nothing matches this');
-      expect(cmp.visibleQuotes()).toEqual([]);
-
-      cmp.query.set('  ');
-      expect(cmp.visibleQuotes()).toHaveLength(3);
-      http.expectOne((r) => r.url === '/api/quotes');
-    });
-
-    it('visibleQuotes_quotesChange_recomputes', () => {
-      const cmp = setup();
-      cmp.query.set('grace');
-      expect(cmp.visibleQuotes()).toEqual([]);
-
-      cmp.quotes.set(quotes);
-      expect(cmp.visibleQuotes().map((q) => q.id)).toEqual([3]);
-      http.expectOne((r) => r.url === '/api/quotes');
-    });
-  });
 
   describe('states', () => {
     it('load_requestPending_showsLoadingStatus', async () => {
-      const cmp = setup();
+      setup();
       await fixture.whenStable();
 
-      expect(cmp.status()).toBe('loading');
+      expect(store.status()).toBe('loading');
       const statuses = Array.from(el().querySelectorAll('[role="status"]')).map((s) => s.textContent);
       expect(statuses.some((t) => t?.includes('Loading quotes'))).toBe(true);
       http.expectOne((r) => r.url === '/api/quotes');
     });
 
     it('load_requestSucceeds_showsQuotesAndCount', async () => {
-      const cmp = setup();
+      setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      expect(cmp.status()).toBe('success');
+      expect(store.status()).toBe('success');
       expect(el().querySelectorAll('li')).toHaveLength(3);
       expect(el().textContent).toContain('Showing 3 of 3 quotes');
     });
 
     it('load_requestFails_showsFriendlyErrorAndRetryRecovers', async () => {
-      const cmp = setup();
+      setup();
       http
         .expectOne((r) => r.url === '/api/quotes')
         .flush('SQL exploded: secret internals', { status: 500, statusText: 'Server Error' });
       await fixture.whenStable();
 
       const alert = el().querySelector('[role="alert"]');
-      expect(cmp.status()).toBe('error');
+      expect(store.status()).toBe('error');
       expect(alert?.textContent).toContain('Something went wrong on our side.');
       expect(el().textContent).not.toContain('SQL exploded');
 
       (alert?.querySelector('button') as HTMLButtonElement).click();
       await fixture.whenStable();
-      expect(cmp.status()).toBe('loading');
+      expect(store.status()).toBe('loading');
 
       flushQuotes(quotes);
       await fixture.whenStable();
-      expect(cmp.status()).toBe('success');
+      expect(store.status()).toBe('success');
       expect(el().querySelector('[role="alert"]')).toBeNull();
     });
 
@@ -129,11 +110,11 @@ describe('QuoteList', () => {
     });
 
     it('search_noMatch_showsNoMatchMessageAndClearRestoresList', async () => {
-      const cmp = setup();
+      setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      cmp.query.set('zzz');
+      store.query.set('zzz');
       await fixture.whenStable();
       expect(el().textContent).toContain('No quotes match "zzz".');
 
@@ -142,88 +123,112 @@ describe('QuoteList', () => {
       );
       clear?.click();
       await fixture.whenStable();
-      expect(cmp.query()).toBe('');
+      expect(store.query()).toBe('');
       expect(el().querySelectorAll('li')).toHaveLength(3);
+    });
+
+    it('search_typed_updatesTheStoreQuery', async () => {
+      setup();
+      flushQuotes(quotes);
+      await fixture.whenStable();
+
+      const input = el().querySelector<HTMLInputElement>('#quote-search') as HTMLInputElement;
+      input.value = 'turing';
+      input.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+
+      expect(store.query()).toBe('turing');
+      expect(el().querySelectorAll('li')).toHaveLength(1);
     });
   });
 
-  describe('selection', () => {
-    function cardButtons(): HTMLButtonElement[] {
-      return Array.from(el().querySelectorAll<HTMLButtonElement>('button.quotes__item'));
-    }
-
-    it('render_quotesLoaded_eachQuoteIsARealButtonAndNothingIsSelected', async () => {
+  describe('links to the detail', () => {
+    it('render_quotesLoaded_eachQuoteLinksToItsDetailPage', async () => {
       setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      const buttons = cardButtons();
-      expect(buttons).toHaveLength(3);
-      expect(buttons[0].type).toBe('button');
-      expect(buttons[0].textContent).toContain(quotes[0].text);
-      expect(buttons[0].textContent).toContain(quotes[0].author);
-      expect(buttons.every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
-      expect(el().textContent).toContain('Select a quote');
-    });
-
-    it('select_cardClicked_marksItSelectedAndLoadsItsDetail', async () => {
-      const cmp = setup();
-      flushQuotes(quotes);
-      await fixture.whenStable();
-
-      cardButtons()[1].click();
-      await fixture.whenStable();
-
-      expect(cmp.selectedId()).toBe(2);
-      expect(cardButtons().map((b) => b.getAttribute('aria-pressed'))).toEqual([
-        'false',
-        'true',
-        'false',
+      expect(links()).toHaveLength(3);
+      expect(links().map((a) => a.getAttribute('href'))).toEqual([
+        '/quotes/1',
+        '/quotes/2',
+        '/quotes/3',
       ]);
-      http.expectOne('/api/quotes/2').flush(quotes[1]);
-      await fixture.whenStable();
-      expect(el().querySelector('app-quote-detail')?.textContent).toContain(quotes[1].text);
+      expect(links()[0].textContent).toContain(quotes[0].text);
+      expect(links()[0].textContent).toContain(quotes[0].author);
+      expect(el().querySelector('app-quote-detail')).toBeNull();
     });
 
-    it('render_detailAndList_detailComesFirstInDomOrder', async () => {
+    it('render_nothingOpenedYet_noItemHasATransitionName', async () => {
       setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      const detail = el().querySelector('app-quote-detail') as Node;
-      const list = el().querySelector('.quotes__list') as Node;
-      expect(detail.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(links().some((a) => a.style.getPropertyValue('view-transition-name') !== '')).toBe(
+        false,
+      );
     });
 
-    it('load_refreshWithoutSelectedQuote_clearsSelection', async () => {
-      const cmp = setup();
+    it('open_linkClicked_namesOnlyThatItemAndRemembersIt', async () => {
+      setup();
       flushQuotes(quotes);
       await fixture.whenStable();
-      cmp.select(2);
-      await fixture.whenStable();
-      http.expectOne('/api/quotes/2').flush(quotes[1]);
+      vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 
-      cmp.load();
-      flushQuotes([quotes[0], quotes[2]]);
-      await fixture.whenStable();
+      links()[1].click();
 
-      expect(cmp.selectedId()).toBeNull();
-      expect(el().textContent).toContain('Select a quote');
+      // Already set on click, before any render, so the browser's old snapshot has it.
+      expect(links()[1].style.getPropertyValue('view-transition-name')).toBe('quote-2');
+      await fixture.whenStable();
+      expect(store.lastOpenedId()).toBe(2);
+      expect(links().map((a) => a.style.getPropertyValue('view-transition-name'))).toEqual([
+        '',
+        'quote-2',
+        '',
+      ]);
     });
 
-    it('load_refreshStillContainsSelectedQuote_keepsSelection', async () => {
-      const cmp = setup();
+    it('render_returningToList_keepsQuotesPagesAndSearchWithoutARequest', async () => {
+      setup();
+      http.expectOne((r) => r.url === '/api/quotes').flush(
+        Array.from({ length: 20 }, (_, i) => ({ ...quotes[0], id: i + 1, text: `Text ${i + 1}` })),
+      );
+      await fixture.whenStable();
+      store.loadMore();
+      http
+        .expectOne((r) => r.url === '/api/quotes' && r.params.get('page') === '2')
+        .flush([{ ...quotes[1], id: 21, text: 'Text 21' }]);
+      store.query.set('Text 2');
+      store.markOpened(21);
+      fixture.destroy();
+
+      create();
+      await fixture.whenStable();
+
+      http.expectNone((r) => r.url === '/api/quotes');
+      expect(el().querySelector<HTMLInputElement>('#quote-search')?.value).toBe('Text 2');
+      expect(el().textContent).toContain('Showing 3 of 21 quotes');
+      const named = links().filter((a) => a.style.getPropertyValue('view-transition-name') !== '');
+      expect(named.map((a) => a.getAttribute('href'))).toEqual(['/quotes/21']);
+    });
+
+    it('render_returningToList_restoresTheScrollPosition', async () => {
+      setup();
       flushQuotes(quotes);
       await fixture.whenStable();
-      cmp.select(2);
-      await fixture.whenStable();
-      http.expectOne('/api/quotes/2').flush(quotes[1]);
+      const scroller = el().querySelector('.quotes__scroll') as HTMLElement;
+      // jsdom does no layout, so scrollTop has to be faked.
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 300 });
+      scroller.dispatchEvent(new Event('scroll'));
+      fixture.destroy();
 
-      cmp.load();
-      flushQuotes(quotes);
+      const setScrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+      create();
       await fixture.whenStable();
 
-      expect(cmp.selectedId()).toBe(2);
+      expect(setScrollTop).toHaveBeenCalledWith(300);
+      expect(store.takeScroll()).toBe(0);
+      setScrollTop.mockRestore();
     });
   });
 
@@ -250,8 +255,8 @@ describe('QuoteList', () => {
       return el().querySelector<HTMLButtonElement>('button.quotes__more');
     }
 
-    function cardIds(): string[] {
-      return Array.from(el().querySelectorAll('button.quotes__item .quotes__text')).map(
+    function cardTexts(): string[] {
+      return Array.from(el().querySelectorAll('a.quotes__item .quotes__text')).map(
         (s) => s.textContent?.trim() ?? '',
       );
     }
@@ -275,64 +280,50 @@ describe('QuoteList', () => {
     });
 
     it('loadMore_clicked_requestsNextPageAndAppends', async () => {
-      const cmp = setup();
+      setup();
       pageRequest(1).flush(makeQuotes(1, 20));
       await fixture.whenStable();
 
       moreButton()?.click();
       await fixture.whenStable();
-      expect(cmp.loadingMore()).toBe(true);
+      expect(store.loadingMore()).toBe(true);
       expect(moreButton()?.getAttribute('aria-disabled')).toBe('true');
       expect(el().textContent).toContain('Loading more quotes');
 
       pageRequest(2).flush(makeQuotes(21, 6));
       await fixture.whenStable();
 
-      expect(cmp.quotes()).toHaveLength(26);
-      expect(cardIds()[0]).toBe('Text 1');
-      expect(cardIds()[25]).toBe('Text 26');
-      expect(cmp.loadingMore()).toBe(false);
+      expect(store.quotes()).toHaveLength(26);
+      expect(cardTexts()[0]).toBe('Text 1');
+      expect(cardTexts()[25]).toBe('Text 26');
+      expect(store.loadingMore()).toBe(false);
       expect(moreButton()).toBeNull();
       expect(el().textContent).toContain('Showing 26 of 26 quotes');
     });
 
-    it('loadMore_emptyPageAfterFullPage_hidesLoadMore', async () => {
-      const cmp = setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
-      await fixture.whenStable();
-
-      cmp.loadMore();
-      pageRequest(2).flush([]);
-      await fixture.whenStable();
-
-      expect(cmp.hasMore()).toBe(false);
-      expect(moreButton()).toBeNull();
-      expect(cmp.quotes()).toHaveLength(20);
-    });
-
     it('loadMore_clickedWhileLoading_makesOnlyOneRequest', async () => {
-      const cmp = setup();
+      setup();
       pageRequest(1).flush(makeQuotes(1, 20));
       await fixture.whenStable();
 
-      cmp.loadMore();
-      cmp.loadMore();
+      moreButton()?.click();
+      moreButton()?.click();
+      await fixture.whenStable();
       moreButton()?.click();
 
       pageRequest(2);
     });
 
-    it('loadMore_requestFails_keepsQuotesAndRetryRequestsSamePage', async () => {
-      const cmp = setup();
+    it('loadMore_requestFails_showsFriendlyErrorAndRetryRequestsSamePage', async () => {
+      setup();
       pageRequest(1).flush(makeQuotes(1, 20));
       await fixture.whenStable();
 
-      cmp.loadMore();
+      moreButton()?.click();
       pageRequest(2).flush('SQL exploded', { status: 500, statusText: 'Server Error' });
       await fixture.whenStable();
 
-      expect(cmp.quotes()).toHaveLength(20);
-      expect(cmp.status()).toBe('success');
+      expect(el().querySelectorAll('li')).toHaveLength(20);
       const alert = el().querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('Something went wrong on our side.');
       expect(el().textContent).not.toContain('SQL exploded');
@@ -342,99 +333,67 @@ describe('QuoteList', () => {
       pageRequest(2).flush(makeQuotes(21, 3));
       await fixture.whenStable();
 
-      expect(cmp.quotes()).toHaveLength(23);
+      expect(el().querySelectorAll('li')).toHaveLength(23);
       expect(el().querySelector('[role="alert"]')).toBeNull();
     });
 
-    it('load_refreshWhileLoadingMore_cancelsItAndResetsToPageOne', async () => {
-      const cmp = setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
-      await fixture.whenStable();
-
-      cmp.loadMore();
-      const more = pageRequest(2);
-
-      cmp.load();
-      expect(more.cancelled).toBe(true);
-      pageRequest(1).flush(makeQuotes(100, 3));
-      await fixture.whenStable();
-
-      expect(cmp.quotes().map((q) => q.id)).toEqual([100, 101, 102]);
-      expect(cmp.loadingMore()).toBe(false);
-      expect(cmp.hasMore()).toBe(false);
-    });
-
-    it('loadMore_pageRepeatsKnownId_doesNotShowItTwice', async () => {
-      const cmp = setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
-      await fixture.whenStable();
-
-      cmp.loadMore();
-      pageRequest(2).flush(makeQuotes(20, 3));
-      await fixture.whenStable();
-
-      expect(cmp.quotes().map((q) => q.id)).toEqual([...Array.from({ length: 22 }, (_, i) => i + 1)]);
-    });
-
-    it('loadMore_quoteSelected_keepsSelection', async () => {
-      const cmp = setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
-      await fixture.whenStable();
-      cmp.select(5);
-      await fixture.whenStable();
-      http.expectOne('/api/quotes/5');
-
-      cmp.loadMore();
-      pageRequest(2).flush(makeQuotes(21, 2));
-      await fixture.whenStable();
-
-      expect(cmp.selectedId()).toBe(5);
-    });
-
     it('render_searchWhileMorePagesExist_showsLoadedOnlyHint', async () => {
-      const cmp = setup();
+      setup();
       pageRequest(1).flush(makeQuotes(1, 20));
       await fixture.whenStable();
       expect(el().textContent).not.toContain('Searching loaded quotes only');
 
-      cmp.query.set('Text 3');
+      store.query.set('Text 3');
       await fixture.whenStable();
       expect(el().textContent).toContain('Searching loaded quotes only');
 
-      cmp.loadMore();
+      store.loadMore();
       pageRequest(2).flush(makeQuotes(21, 2));
       await fixture.whenStable();
       expect(el().textContent).not.toContain('Searching loaded quotes only');
     });
+
+    it('refresh_clicked_reloadsPageOne', async () => {
+      setup();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      await fixture.whenStable();
+
+      const refresh = Array.from(el().querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Refresh'),
+      );
+      refresh?.click();
+
+      expect(store.status()).toBe('loading');
+      pageRequest(1);
+    });
   });
 
-  describe('create form', () => {
-    async function signedIn(): Promise<QuoteList> {
-      const cmp = setup();
-      flushQuotes(quotes);
+  describe('header', () => {
+    async function signIn(): Promise<void> {
       TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
       http
         .expectOne('/api/auth/login')
         .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
+    }
+
+    async function signedIn(): Promise<QuoteList> {
+      const cmp = setup();
+      flushQuotes(quotes);
+      await signIn();
       await fixture.whenStable();
       return cmp;
     }
 
-    const addButton = () => el().querySelector('.quotes__add-button') as HTMLButtonElement;
-    const panel = () => el().querySelector('#quotes-add') as HTMLElement;
-
-    it('addQuote_signedOut_goesToLoginWithReasonAndReturnUrl', async () => {
+    it('addQuote_rendered_isALinkToTheNewQuotePageWithNoInlineForm', async () => {
       setup();
       flushQuotes(quotes);
-      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       await fixture.whenStable();
 
-      addButton().click();
-
-      expect(navigate).toHaveBeenCalledWith(['/login'], {
-        queryParams: { returnUrl: '/quotes', reason: 'add-quote' },
-      });
-      expect(panel().hidden).toBe(true);
+      const add = el().querySelector('.quotes__add-button');
+      expect(add?.tagName).toBe('A');
+      expect(add?.getAttribute('href')).toBe('/quotes/new');
+      expect(add?.textContent).toContain('Add a quote');
+      expect(el().querySelector('app-quote-form')).toBeNull();
     });
 
     it('header_signedOut_linksToLoginAndShowsNoLogOut', async () => {
@@ -459,77 +418,17 @@ describe('QuoteList', () => {
       expect(el().querySelector('.quotes__login')).not.toBeNull();
       expect(el().textContent).toContain('You are logged out.');
     });
-
-    it('closeForm_crossClicked_hidesTheFormAndFocusesAddButton', async () => {
-      await signedIn();
-      document.body.appendChild(el());
-      addButton().click();
-      await fixture.whenStable();
-
-      (el().querySelector('.quotes__close') as HTMLButtonElement).click();
-      await fixture.whenStable();
-
-      expect(panel().hidden).toBe(true);
-      expect(document.activeElement).toBe(addButton());
-      el().remove();
-    });
-
-    it('toggleForm_buttonClicked_showsAndHidesTheForm', async () => {
-      await signedIn();
-      const button = el().querySelector('.quotes__add-button') as HTMLButtonElement;
-      const panel = el().querySelector('#quotes-add') as HTMLElement;
-      expect(button.textContent).toContain('Add a quote');
-      expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(panel.hidden).toBe(true);
-
-      button.click();
-      await fixture.whenStable();
-      expect(button.getAttribute('aria-expanded')).toBe('true');
-      expect(panel.hidden).toBe(false);
-
-      button.click();
-      await fixture.whenStable();
-      expect(panel.hidden).toBe(true);
-    });
-
-    it('quoteForm_created_reloadsPageOne', async () => {
-      const cmp = setup();
-      flushQuotes(quotes);
-      await fixture.whenStable();
-
-      fixture.debugElement.query(By.directive(QuoteForm)).componentInstance.created.emit();
-
-      expect(cmp.status()).toBe('loading');
-      flushQuotes(quotes);
-    });
-  });
-
-  describe('stale responses', () => {
-    it('load_calledTwice_cancelsOlderRequestAndKeepsNewerResult', async () => {
-      const cmp = setup();
-      const first = http.expectOne((r) => r.url === '/api/quotes');
-
-      cmp.load();
-      const second = http.expectOne((r) => r.url === '/api/quotes');
-
-      expect(first.cancelled).toBe(true);
-      second.flush([quotes[0]]);
-      await fixture.whenStable();
-
-      expect(cmp.quotes()).toEqual([quotes[0]]);
-      expect(cmp.status()).toBe('success');
-    });
   });
 
   describe('document title', () => {
     it('effect_visibleCountChanges_updatesDocumentTitle', async () => {
-      const cmp = setup();
+      setup();
       const title = TestBed.inject(Title);
       flushQuotes(quotes);
       await fixture.whenStable();
       expect(title.getTitle()).toBe('Quotes (3)');
 
-      cmp.query.set('ada');
+      store.query.set('ada');
       await fixture.whenStable();
       expect(title.getTitle()).toBe('Quotes (1)');
     });

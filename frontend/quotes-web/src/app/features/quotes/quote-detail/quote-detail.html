@@ -1,22 +1,26 @@
 <section class="detail" aria-labelledby="detail-heading">
-  <h2 id="detail-heading">Quote</h2>
+  <a class="detail__back" routerLink="/">
+    <span aria-hidden="true">←</span>
+    Back to quotes
+  </a>
+
+  <h1 id="detail-heading" #heading tabindex="-1">Quote</h1>
 
   <!-- Always in the DOM: only its text changes, so screen readers announce updates reliably. -->
   <p
     role="status"
     class="detail__status"
-    [class.detail__status--hidden]="!statusVisible()"
-    [class.detail__status--idle]="status() === 'idle'"
+    [class.detail__status--hidden]="status() !== 'loading'"
     [class.detail__status--loading]="status() === 'loading'"
   >
     {{ statusText() }}
   </p>
 
-  @switch (status()) {
-    @case ('success') {
-      @if (quote(); as q) {
-        <blockquote class="detail__text">{{ q.text }}</blockquote>
-        <p class="detail__author">— {{ q.author }}</p>
+  @if (shown(); as q) {
+    <article class="detail__card" [style.view-transition-name]="'quote-' + q.id">
+      <blockquote class="detail__text">{{ q.text }}</blockquote>
+      <p class="detail__author">— {{ q.author }}</p>
+      @if (status() === 'success') {
         <dl class="detail__meta">
           <div>
             <dt>Quote ID</dt>
@@ -32,8 +36,16 @@
           </div>
         </dl>
       }
-    }
+    </article>
+  }
+
+  @switch (status()) {
     @case ('notFound') {
+      <div role="alert" class="detail__notice">
+        <p>{{ errorMessage() }}</p>
+      </div>
+    }
+    @case ('invalid') {
       <div role="alert" class="detail__notice">
         <p>{{ errorMessage() }}</p>
       </div>

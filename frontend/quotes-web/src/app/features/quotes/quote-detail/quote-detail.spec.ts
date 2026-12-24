@@ -1,10 +1,13 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Title } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
-import { QuoteDetail, parseUtc } from './quote-detail';
+import { QuotesStore } from '../data/quotes-store';
+import { QuoteDetail, parseQuoteId, parseUtc } from './quote-detail';
 
 const quoteA: Quote = {
   id: 1,
@@ -19,20 +22,41 @@ const quoteB: Quote = {
   createdAtUtc: '2026-01-02T00:00:00Z',
 };
 
+describe('parseQuoteId', () => {
+  it.each([
+    ['1', 1],
+    ['42', 42],
+    ['2147483647', 2147483647],
+  ])('parseQuoteId_positiveWholeNumber_returnsIt (%s)', (raw, expected) => {
+    expect(parseQuoteId(raw)).toBe(expected);
+  });
+
+  it.each([['abc'], ['0'], ['-1'], ['1.5'], [''], [' 1'], ['1e3'], ['01'], ['2147483648']])(
+    'parseQuoteId_notAValidId_returnsNull (%s)',
+    (raw) => {
+      expect(parseQuoteId(raw)).toBeNull();
+    },
+  );
+});
+
 describe('QuoteDetail', () => {
   let fixture: ComponentFixture<QuoteDetail>;
   let http: HttpTestingController;
 
   function setup(): QuoteDetail {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteDetail);
     return fixture.componentInstance;
   }
 
-  async function select(id: number | null): Promise<void> {
+  async function open(id: string): Promise<void> {
     fixture.componentRef.setInput('quoteId', id);
     await fixture.whenStable();
   }
@@ -55,26 +79,74 @@ describe('QuoteDetail', () => {
 
   afterEach(() => http.verify());
 
-  it('render_noSelection_showsSelectAQuoteAndMakesNoRequest', async () => {
-    setup();
-    await select(null);
+  it.each([['abc'], ['0'], ['-1'], ['1.5']])(
+    'render_invalidParam_showsFriendlyMessageAndSendsNoRequest (%s)',
+    async (raw) => {
+      const cmp = setup();
+      await open(raw);
 
-    expect(statusEl()?.textContent).toContain('Select a quote');
-    expect(el().querySelector('blockquote')).toBeNull();
-  });
+      expect(cmp.state().status).toBe('invalid');
+      expect(alertEl()?.textContent).toContain("That quote link isn't valid.");
+      expect(retryButton()).toBeNull();
+      expect(el().querySelector('blockquote')).toBeNull();
+      http.expectNone(() => true);
+    },
+  );
 
   it('render_requestPending_showsLoadingInStatusElement', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
 
     expect(cmp.state().status).toBe('loading');
     expect(statusEl()?.textContent).toContain('Loading quote');
     http.expectOne('/api/quotes/1');
   });
 
+  it('render_requestPendingAndQuoteInStore_showsStoreTextAndAuthorWhileLoading', async () => {
+    const cmp = setup();
+    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    await open('1');
+
+    expect(cmp.state().status).toBe('loading');
+    expect(statusEl()?.textContent).toContain('Loading quote');
+    expect(el().querySelector('blockquote')?.textContent).toContain(quoteA.text);
+    expect(el().textContent).toContain('— Ada Lovelace');
+    expect(el().querySelector('.detail__card')?.getAttribute('style')).toContain(
+      'view-transition-name: quote-1',
+    );
+    http.expectOne('/api/quotes/1');
+  });
+
+  it('render_storePreviewThen404_replacesPreviewWithNotFound', async () => {
+    const cmp = setup();
+    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    await open('1');
+
+    http.expectOne('/api/quotes/1').flush(null, { status: 404, statusText: 'Not Found' });
+    await fixture.whenStable();
+
+    expect(cmp.state().status).toBe('notFound');
+    expect(alertEl()?.textContent).toContain("couldn't find that");
+    expect(el().querySelector('blockquote')).toBeNull();
+    expect(el().textContent).not.toContain(quoteA.text);
+  });
+
+  it('render_storePreviewThen500_replacesPreviewWithError', async () => {
+    const cmp = setup();
+    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    await open('1');
+
+    http.expectOne('/api/quotes/1').flush('x', { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    expect(cmp.state().status).toBe('error');
+    expect(el().querySelector('blockquote')).toBeNull();
+    expect(el().textContent).not.toContain(quoteA.text);
+  });
+
   it('render_requestSucceeds_showsQuoteAndKeepsStatusElementInDom', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     const statusBefore = statusEl();
 
     http.expectOne('/api/quotes/1').flush(quoteA);
@@ -100,7 +172,7 @@ describe('QuoteDetail', () => {
 
   it('render_quoteLoaded_showsIdTextAuthorAndCreatedTime', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     http.expectOne('/api/quotes/1').flush({ ...quoteA, createdAtUtc: '2026-01-01T00:00:00' });
     await fixture.whenStable();
 
@@ -116,9 +188,33 @@ describe('QuoteDetail', () => {
     expect(el().querySelector('time')?.textContent?.trim()).not.toBe('');
   });
 
+  it('render_quoteLoaded_setsDocumentTitleFromAuthor', async () => {
+    setup();
+    await open('1');
+    expect(TestBed.inject(Title).getTitle()).toBe('Quote');
+
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Title).getTitle()).toBe('Quote by Ada Lovelace');
+  });
+
+  it('render_page_hasBackLinkToListAndFocusesHeading', async () => {
+    setup();
+    document.body.appendChild(el());
+    await open('1');
+    http.expectOne('/api/quotes/1');
+
+    const back = el().querySelector('a.detail__back');
+    expect(back?.textContent).toContain('Back to quotes');
+    expect(back?.getAttribute('href')).toBe('/');
+    expect(document.activeElement).toBe(el().querySelector('h1'));
+    el().remove();
+  });
+
   it('render_apiReturns404_showsNotFoundMessageWithoutRetry', async () => {
     const cmp = setup();
-    await select(99);
+    await open('99');
 
     http.expectOne('/api/quotes/99').flush(null, { status: 404, statusText: 'Not Found' });
     await fixture.whenStable();
@@ -130,7 +226,7 @@ describe('QuoteDetail', () => {
 
   it('render_apiReturns500_showsFriendlyErrorWithRetryAndHidesServerText', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
 
     http
       .expectOne('/api/quotes/1')
@@ -146,7 +242,7 @@ describe('QuoteDetail', () => {
 
   it('retry_afterError_requestsAgainAndShowsQuote', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     http.expectOne('/api/quotes/1').flush('x', { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
 
@@ -162,12 +258,12 @@ describe('QuoteDetail', () => {
     expect(el().textContent).toContain(quoteA.text);
   });
 
-  it('select_bSelectedWhileAPending_cancelsARequestAndShowsOnlyB', async () => {
+  it('open_bWhileAPending_cancelsARequestAndShowsOnlyB', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     const requestA = http.expectOne('/api/quotes/1');
 
-    await select(2);
+    await open('2');
     const requestB = http.expectOne('/api/quotes/2');
 
     expect(requestA.cancelled).toBe(true);
@@ -181,14 +277,14 @@ describe('QuoteDetail', () => {
     expect(el().textContent).not.toContain(quoteA.text);
   });
 
-  it('select_switchFromLoadedAToB_hidesATextImmediately', async () => {
+  it('open_switchFromLoadedAToB_hidesATextImmediately', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     http.expectOne('/api/quotes/1').flush(quoteA);
     await fixture.whenStable();
     expect(el().textContent).toContain(quoteA.text);
 
-    fixture.componentRef.setInput('quoteId', 2);
+    fixture.componentRef.setInput('quoteId', '2');
     // Before any effect or request has run: the state is already derived from the new id.
     expect(cmp.state().status).toBe('loading');
 
@@ -199,14 +295,14 @@ describe('QuoteDetail', () => {
     http.expectOne('/api/quotes/2');
   });
 
-  it('select_afterAFailedRequest_laterSelectionStillWorks', async () => {
+  it('open_afterAFailedRequest_laterIdStillWorks', async () => {
     const cmp = setup();
-    await select(1);
+    await open('1');
     http.expectOne('/api/quotes/1').flush('x', { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
     expect(cmp.state().status).toBe('error');
 
-    await select(2);
+    await open('2');
     http.expectOne('/api/quotes/2').flush(quoteB);
     await fixture.whenStable();
 
@@ -214,16 +310,16 @@ describe('QuoteDetail', () => {
     expect(alertEl()).toBeNull();
   });
 
-  it('select_clearedToNull_returnsToSelectAQuote', async () => {
+  it('open_validIdAfterInvalidParam_loadsTheQuote', async () => {
     const cmp = setup();
-    await select(1);
-    http.expectOne('/api/quotes/1').flush(quoteA);
+    await open('abc');
+    expect(cmp.state().status).toBe('invalid');
+
+    await open('2');
+    http.expectOne('/api/quotes/2').flush(quoteB);
     await fixture.whenStable();
 
-    await select(null);
-
-    expect(cmp.state().status).toBe('idle');
-    expect(statusEl()?.textContent).toContain('Select a quote');
-    expect(el().textContent).not.toContain(quoteA.text);
+    expect(cmp.state()).toEqual({ status: 'success', quote: quoteB });
+    expect(alertEl()).toBeNull();
   });
 });

@@ -47,18 +47,6 @@ describe('Login', () => {
 
   const tokens = { access_token: 'a', refresh_token: 'r', expires_in: 900 };
 
-  it('render_reasonAddQuote_showsTheBannerOnlyThen', async () => {
-    await visit('/login?returnUrl=/quotes&reason=add-quote');
-
-    expect(el('.login__banner').textContent).toContain('Please log in to add a quote.');
-  });
-
-  it('render_noReason_hasNoBanner', async () => {
-    await visit('/login');
-
-    expect(el('.login__banner')).toBeNull();
-  });
-
   it('togglePassword_clicked_showsThenHidesThePassword', async () => {
     await visit('/login');
     const type = () => el<HTMLInputElement>('#login-password').type;

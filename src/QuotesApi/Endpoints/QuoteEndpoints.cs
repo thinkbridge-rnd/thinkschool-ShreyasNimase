@@ -24,7 +24,7 @@ public static class QuoteEndpoints
             return Results.Ok(quotes.Select(QuoteResponse.From));
         }).AllowAnonymous();
 
-        group.MapGet("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
+        group.MapGet("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var quote = await repo.GetByIdAsync(id, ct);
             return quote is null ? Results.NotFound() : Results.Ok(QuoteResponse.From(quote));
@@ -47,7 +47,7 @@ public static class QuoteEndpoints
             return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
-        group.MapDelete("/{id}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
+        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
             return deleted ? Results.NoContent() : Results.NotFound();

@@ -75,6 +75,42 @@ public sealed class QuotesContractTests
     }
 
     [Theory]
+    [InlineData("abc")]
+    [InlineData("1.5")]
+    [InlineData("2147483648")]
+    public async Task GetQuoteById_NonIntegerId_Returns404ProblemDetails(string id)
+    {
+        // Arrange
+        await using var factory = new SqliteQuotesApiFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+
+        // Act
+        var response = await client.GetAsync($"/api/quotes/{id}");
+
+        // Assert
+        await AssertProblemAsync(response, HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("1.5")]
+    [InlineData("2147483648")]
+    public async Task DeleteQuote_NonIntegerId_Returns404ProblemDetails(string id)
+    {
+        // Arrange
+        await using var factory = new SqliteQuotesApiFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+
+        // Act
+        var response = await client.DeleteAsync($"/api/quotes/{id}");
+
+        // Assert
+        await AssertProblemAsync(response, HttpStatusCode.NotFound);
+    }
+
+    [Theory]
     [InlineData("page=0", "page")]
     [InlineData("size=101", "size")]
     public async Task GetQuotes_InvalidPaging_Returns400KeyedByParameter(string query, string key)

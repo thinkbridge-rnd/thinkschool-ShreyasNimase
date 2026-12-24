@@ -18,17 +18,13 @@ import {
 import { Router, RouterLink } from '@angular/router';
 
 import { Auth } from '../../../core/auth/auth';
+import { safeReturnUrl } from '../../../core/auth/return-url';
 import { toAppError } from '../../../core/errors/app-error';
 
 type FieldName = 'email' | 'password';
 
 function notBlank(control: AbstractControl) {
   return (control.value as string).trim() === '' ? { required: true } : null;
-}
-
-// Prevents an open redirect.
-function safeReturnUrl(url: string | null): string {
-  return url?.startsWith('/') && !url.startsWith('//') ? url : '/';
 }
 
 @Component({
@@ -44,7 +40,6 @@ export class Login implements OnInit {
 
   private readonly params = new URLSearchParams(this.router.url.split('?')[1] ?? '');
   private readonly returnUrl = safeReturnUrl(this.params.get('returnUrl'));
-  readonly forAddQuote = this.params.get('reason') === 'add-quote';
 
   private readonly emailInput = viewChild.required<ElementRef<HTMLInputElement>>('emailInput');
   private readonly passwordInput =
@@ -89,9 +84,7 @@ export class Login implements OnInit {
     this.submitting.set(true);
     this.auth.signIn(email.trim(), password).subscribe({
       next: () => {
-        void this.router.navigateByUrl(this.returnUrl, {
-          state: { openAddForm: this.forAddQuote },
-        });
+        void this.router.navigateByUrl(this.returnUrl);
       },
       error: (error: unknown) => {
         this.submitting.set(false);

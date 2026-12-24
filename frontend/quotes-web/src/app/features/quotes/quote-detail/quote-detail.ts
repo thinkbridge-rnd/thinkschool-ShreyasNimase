@@ -1,40 +1,61 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { Title } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, map, of, switchMap } from 'rxjs';
 
 import { toAppError } from '../../../core/errors/app-error';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
+import { QuotesStore } from '../data/quotes-store';
 
 export type DetailState =
-  | { status: 'idle' }
-  | { status: 'loading' }
+  | { status: 'invalid'; message: string }
+  | { status: 'loading'; preview: Quote | null }
   | { status: 'success'; quote: Quote }
   | { status: 'notFound'; message: string }
   | { status: 'error'; message: string };
 
-/** An outcome tagged with the request it answers, so it can never be shown for another one. */
 interface DetailResult {
   id: number;
   attempt: number;
   state: DetailState;
 }
 
-const IDLE: DetailState = { status: 'idle' };
-const LOADING: DetailState = { status: 'loading' };
+// The API's quote id is a C# int.
+const MAX_QUOTE_ID = 2_147_483_647;
 
-/** The API answers 404 for a missing or soft-deleted quote, and retrying that can't help. */
+const INVALID: DetailState = {
+  status: 'invalid',
+  message: "That quote link isn't valid. Go back to the quotes and pick one from the list.",
+};
+
+// A 404 (missing or soft-deleted quote) is final, so it gets no Try again.
 function toErrorState(error: unknown): DetailState {
   const { kind, message } = toAppError(error);
   return { status: kind === 'notFound' ? 'notFound' : 'error', message };
 }
 
-/**
- * The API sends createdAtUtc as UTC but without a "Z" (e.g. "2026-12-21T04:42:35.5394131"), and
- * the browser would read that as local time. Add the "Z" when there is no zone, so the instant
- * is right in every time zone. A value that already has "Z" or an offset is left alone.
- */
+export function parseQuoteId(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) {
+    return null;
+  }
+  const id = Number(raw);
+  return id <= MAX_QUOTE_ID ? id : null;
+}
+
+// The API sends the "Z" today; a zone-less value would be read as local time, so assume UTC.
 export function parseUtc(value: string): Date {
   const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
   return new Date(hasZone ? value : `${value}Z`);
@@ -42,26 +63,25 @@ export function parseUtc(value: string): Date {
 
 @Component({
   selector: 'app-quote-detail',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: './quote-detail.html',
   styleUrl: './quote-detail.css',
 })
 export class QuoteDetail {
   private readonly api = inject(QuotesApi);
+  private readonly store = inject(QuotesStore);
 
-  /** The selected quote id, or null when nothing is selected. */
-  readonly quoteId = input<number | null>(null);
+  readonly quoteId = input.required<string>();
 
-  /** Bumped by Try again to re-run the request for the same id. */
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+
+  readonly id = computed(() => parseQuoteId(this.quoteId()));
+
   private readonly attempt = signal(0);
 
-  private readonly request = computed(() => ({ id: this.quoteId(), attempt: this.attempt() }));
+  private readonly request = computed(() => ({ id: this.id(), attempt: this.attempt() }));
 
-  /**
-   * switchMap unsubscribes the previous inner request when a new id arrives, which cancels the
-   * HTTP call. catchError sits on the INNER stream: a failure becomes a value, so the outer
-   * stream stays alive and later selections still work.
-   */
+  // catchError is on the inner stream, so one failure doesn't end later requests.
   private readonly result = toSignal(
     toObservable(this.request).pipe(
       switchMap(({ id, attempt }) => {
@@ -78,19 +98,18 @@ export class QuoteDetail {
     ),
   );
 
-  /**
-   * Derived from the current id, not just the last response: if the stored result belongs to a
-   * different id (or an older attempt) we are loading, so old data can't show under a new
-   * selection, not even for the moment before the new request starts.
-   */
   readonly state = computed<DetailState>(() => {
-    const id = this.quoteId();
+    const id = this.id();
     if (id === null) {
-      return IDLE;
+      return INVALID;
     }
     const result = this.result();
-    const current = result?.id === id && result.attempt === this.attempt();
-    return current && result ? result.state : LOADING;
+    // A result for another id or attempt counts as loading, so old data never shows.
+    if (result?.id === id && result.attempt === this.attempt()) {
+      return result.state;
+    }
+    // The list store's copy gives the view transition a card to morph into.
+    return { status: 'loading', preview: this.store.quotes().find((q) => q.id === id) ?? null };
   });
 
   readonly status = computed(() => this.state().status);
@@ -100,22 +119,29 @@ export class QuoteDetail {
     return state.status === 'success' ? state.quote : null;
   });
 
-  readonly errorMessage = computed(() => {
+  readonly shown = computed(() => {
     const state = this.state();
-    return state.status === 'error' || state.status === 'notFound' ? state.message : '';
+    if (state.status === 'success') {
+      return state.quote;
+    }
+    return state.status === 'loading' ? state.preview : null;
   });
 
-  /** The created instant of the shown quote, or null when none is shown. */
+  readonly errorMessage = computed(() => {
+    const state = this.state();
+    return state.status === 'error' || state.status === 'notFound' || state.status === 'invalid'
+      ? state.message
+      : '';
+  });
+
   readonly createdAt = computed(() => {
     const quote = this.quote();
     return quote === null ? null : parseUtc(quote.createdAtUtc);
   });
 
-  /** Text of the always-present role="status" element. Errors are announced by role="alert". */
+  // Errors are announced by their own role="alert", so they are not repeated here.
   readonly statusText = computed(() => {
     switch (this.status()) {
-      case 'idle':
-        return 'Select a quote';
       case 'loading':
         return 'Loading quote…';
       case 'success':
@@ -125,8 +151,15 @@ export class QuoteDetail {
     }
   });
 
-  /** Only "Select a quote" and "Loading" are meant to be seen; "Quote loaded" is for screen readers. */
-  readonly statusVisible = computed(() => this.status() === 'idle' || this.status() === 'loading');
+  constructor() {
+    const title = inject(Title);
+    effect(() => {
+      const quote = this.quote();
+      title.setTitle(quote ? `Quote by ${quote.author}` : 'Quote');
+    });
+
+    afterNextRender(() => this.heading().nativeElement.focus());
+  }
 
   retry(): void {
     this.attempt.update((n) => n + 1);

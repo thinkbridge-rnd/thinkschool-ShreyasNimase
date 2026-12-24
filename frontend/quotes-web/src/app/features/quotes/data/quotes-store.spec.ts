@@ -1,0 +1,301 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+
+import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
+import { Quote } from './quote.model';
+import { QuotesStore } from './quotes-store';
+
+const quotes: Quote[] = [
+  { id: 1, author: 'Ada Lovelace', text: 'The engine weaves patterns.', createdAtUtc: '2026-01-01T00:00:00Z' },
+  { id: 2, author: 'Alan Turing', text: 'We can only see a short distance ahead.', createdAtUtc: '2026-01-02T00:00:00Z' },
+  { id: 3, author: 'Grace Hopper', text: 'A ship in port is safe.', createdAtUtc: '2026-01-03T00:00:00Z' },
+];
+
+function makeQuotes(from: number, count: number): Quote[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: from + i,
+    author: `Author ${from + i}`,
+    text: `Text ${from + i}`,
+    createdAtUtc: '2026-01-01T00:00:00',
+  }));
+}
+
+describe('QuotesStore', () => {
+  let store: QuotesStore;
+  let http: HttpTestingController;
+
+  function setup(): QuotesStore {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(QuotesStore);
+    return store;
+  }
+
+  function pageRequest(page: number) {
+    return http.expectOne(
+      (r) =>
+        r.url === '/api/quotes' &&
+        r.params.get('page') === String(page) &&
+        r.params.get('size') === '20',
+    );
+  }
+
+  afterEach(() => http.verify());
+
+  describe('visibleQuotes', () => {
+    it('visibleQuotes_queryEmpty_returnsAllQuotes', () => {
+      setup();
+      store.quotes.set(quotes);
+      expect(store.visibleQuotes()).toHaveLength(3);
+    });
+
+    it('visibleQuotes_queryChanges_filtersByAuthorOrTextIgnoringCase', () => {
+      setup();
+      store.quotes.set(quotes);
+
+      store.query.set('TURING');
+      expect(store.visibleQuotes().map((q) => q.id)).toEqual([2]);
+
+      store.query.set('a ship');
+      expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
+
+      store.query.set('nothing matches this');
+      expect(store.visibleQuotes()).toEqual([]);
+
+      store.query.set('  ');
+      expect(store.visibleQuotes()).toHaveLength(3);
+    });
+
+    it('visibleQuotes_quotesChange_recomputes', () => {
+      setup();
+      store.query.set('grace');
+      expect(store.visibleQuotes()).toEqual([]);
+
+      store.quotes.set(quotes);
+      expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
+    });
+  });
+
+  describe('ensureLoaded', () => {
+    it('ensureLoaded_nothingLoadedYet_requestsPageOne', () => {
+      setup();
+      expect(store.status()).toBe('idle');
+
+      store.ensureLoaded();
+
+      expect(store.status()).toBe('loading');
+      pageRequest(1);
+    });
+
+    it('ensureLoaded_requestAlreadyRunning_doesNotStartASecondOne', () => {
+      setup();
+      store.ensureLoaded();
+      const first = pageRequest(1);
+
+      store.ensureLoaded();
+
+      http.expectNone((r) => r.url === '/api/quotes');
+      expect(first.cancelled).toBe(false);
+    });
+
+    it('ensureLoaded_alreadyLoaded_keepsQuotesPagesAndQueryWithoutARequest', () => {
+      setup();
+      store.ensureLoaded();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(21, 20));
+      store.query.set('Text 3');
+
+      store.ensureLoaded();
+
+      http.expectNone((r) => r.url === '/api/quotes');
+      expect(store.quotes()).toHaveLength(40);
+      expect(store.query()).toBe('Text 3');
+      expect(store.status()).toBe('success');
+    });
+
+    it('ensureLoaded_lastLoadFailed_retries', () => {
+      setup();
+      store.ensureLoaded();
+      pageRequest(1).flush('x', { status: 500, statusText: 'Server Error' });
+      expect(store.status()).toBe('error');
+
+      store.ensureLoaded();
+
+      expect(store.status()).toBe('loading');
+      pageRequest(1).flush(quotes);
+      expect(store.status()).toBe('success');
+      expect(store.quotes()).toEqual(quotes);
+    });
+  });
+
+  describe('load', () => {
+    it('load_requestFails_setsFriendlyErrorWithoutServerText', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush('SQL exploded: secret internals', {
+        status: 500,
+        statusText: 'Server Error',
+      });
+
+      expect(store.status()).toBe('error');
+      expect(store.loadError()).toContain('Something went wrong on our side.');
+      expect(store.loadError()).not.toContain('SQL exploded');
+    });
+
+    it('load_calledTwice_cancelsOlderRequestAndKeepsNewerResult', () => {
+      setup();
+      store.load();
+      const first = http.expectOne((r) => r.url === '/api/quotes');
+
+      store.load();
+      const second = http.expectOne((r) => r.url === '/api/quotes');
+
+      expect(first.cancelled).toBe(true);
+      second.flush([quotes[0]]);
+
+      expect(store.quotes()).toEqual([quotes[0]]);
+      expect(store.status()).toBe('success');
+    });
+  });
+
+  describe('paging', () => {
+    it('load_fullFirstPage_hasMore', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      expect(store.hasMore()).toBe(true);
+    });
+
+    it('load_shortFirstPage_hasNoMore', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 5));
+
+      expect(store.hasMore()).toBe(false);
+    });
+
+    it('loadMore_called_requestsNextPageAndAppends', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      expect(store.loadingMore()).toBe(true);
+      pageRequest(2).flush(makeQuotes(21, 6));
+
+      expect(store.quotes()).toHaveLength(26);
+      expect(store.quotes()[0].text).toBe('Text 1');
+      expect(store.quotes()[25].text).toBe('Text 26');
+      expect(store.loadingMore()).toBe(false);
+      expect(store.hasMore()).toBe(false);
+    });
+
+    it('loadMore_emptyPageAfterFullPage_hasNoMore', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      pageRequest(2).flush([]);
+
+      expect(store.hasMore()).toBe(false);
+      expect(store.quotes()).toHaveLength(20);
+    });
+
+    it('loadMore_calledWhileLoading_makesOnlyOneRequest', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      store.loadMore();
+
+      pageRequest(2);
+    });
+
+    it('loadMore_requestFails_keepsQuotesAndRetryRequestsSamePage', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      pageRequest(2).flush('SQL exploded', { status: 500, statusText: 'Server Error' });
+
+      expect(store.quotes()).toHaveLength(20);
+      expect(store.status()).toBe('success');
+      expect(store.moreError()).toContain('Something went wrong on our side.');
+      expect(store.moreError()).not.toContain('SQL exploded');
+
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(21, 3));
+
+      expect(store.quotes()).toHaveLength(23);
+      expect(store.moreError()).toBe('');
+    });
+
+    it('load_refreshWhileLoadingMore_cancelsItAndResetsToPageOne', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      const more = pageRequest(2);
+
+      store.load();
+      expect(more.cancelled).toBe(true);
+      pageRequest(1).flush(makeQuotes(100, 3));
+
+      expect(store.quotes().map((q) => q.id)).toEqual([100, 101, 102]);
+      expect(store.loadingMore()).toBe(false);
+      expect(store.hasMore()).toBe(false);
+    });
+
+    it('loadMore_pageRepeatsKnownId_doesNotShowItTwice', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(20, 3));
+
+      expect(store.quotes().map((q) => q.id)).toEqual(Array.from({ length: 22 }, (_, i) => i + 1));
+    });
+
+    it('loadMore_afterRefresh_requestsPageTwoAgain', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(21, 20));
+
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.loadMore();
+
+      pageRequest(2);
+    });
+  });
+
+  describe('list position', () => {
+    it('markOpened_id_remembersTheLastOpenedQuote', () => {
+      setup();
+      store.markOpened(2);
+      store.markOpened(5);
+
+      expect(store.lastOpenedId()).toBe(5);
+    });
+
+    it('takeScroll_afterSave_returnsItOnceThenZero', () => {
+      setup();
+      store.saveScroll(480);
+
+      expect(store.takeScroll()).toBe(480);
+      expect(store.takeScroll()).toBe(0);
+    });
+  });
+});
