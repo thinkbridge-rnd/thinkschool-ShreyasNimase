@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
+import { Quote } from '../data/quote.model';
 import { QuoteForm } from './quote-form';
 
 describe('QuoteForm', () => {
@@ -158,22 +159,26 @@ describe('QuoteForm', () => {
     expect(live()).toBe('Author is over the 200 character limit.');
   });
 
-  it('submit_valid_postsResetsAnnouncesFocusesAndEmits', async () => {
+  it('submit_valid_postsResetsAnnouncesFocusesAndEmitsTheSavedQuote', async () => {
     await setup();
+    const saved: Quote = { id: 7, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' };
+    const emitted: Quote[] = [];
+    fixture.componentInstance.created.subscribe((quote) => emitted.push(quote));
 
     await submitValid();
     const req = http.expectOne('/api/quotes');
     expect(req.request.method).toBe('POST');
-    req.flush({ id: 7 }, { status: 201, statusText: 'Created' });
+    req.flush(saved, { status: 201, statusText: 'Created' });
     await fixture.whenStable();
 
     expect(author().value).toBe('');
     expect(text().value).toBe('');
     expectValid(author());
     expectValid(text());
-    expect(el('.quote-status').textContent).toContain('Quote #7 added.');
+    expect(el('.quote-status').textContent).toContain('Quote 7 added successfully');
     expect(document.activeElement).toBe(author());
     expect(createdCount).toBe(1);
+    expect(emitted).toEqual([saved]);
   });
 
   it('submit_whileSaving_sendsOnlyOneRequest', async () => {

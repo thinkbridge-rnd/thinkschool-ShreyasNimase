@@ -23,6 +23,34 @@
   color: var(--color-muted);
 }
 
+.quotes h1:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.quotes__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.quotes__notice p {
+  margin: 0;
+}
+
+.quotes__notice--shown {
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  background: var(--color-notice-bg);
+  border: 1px solid var(--color-notice-border);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  color: var(--color-notice);
+  font-weight: 600;
+}
+
 .quotes__main {
   display: flex;
   flex: 1;

@@ -56,6 +56,11 @@ describe('QuoteDetail', () => {
     return fixture.componentInstance;
   }
 
+  function seedStore(data: Quote[]): void {
+    TestBed.inject(QuotesStore).ensureLoaded();
+    http.expectOne((r) => r.url === '/api/quotes').flush(data);
+  }
+
   async function open(id: string): Promise<void> {
     fixture.componentRef.setInput('quoteId', id);
     await fixture.whenStable();
@@ -104,7 +109,7 @@ describe('QuoteDetail', () => {
 
   it('render_requestPendingAndQuoteInStore_showsStoreTextAndAuthorWhileLoading', async () => {
     const cmp = setup();
-    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    seedStore([quoteA]);
     await open('1');
 
     expect(cmp.state().status).toBe('loading');
@@ -119,7 +124,7 @@ describe('QuoteDetail', () => {
 
   it('render_storePreviewThen404_replacesPreviewWithNotFound', async () => {
     const cmp = setup();
-    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    seedStore([quoteA]);
     await open('1');
 
     http.expectOne('/api/quotes/1').flush(null, { status: 404, statusText: 'Not Found' });
@@ -133,7 +138,7 @@ describe('QuoteDetail', () => {
 
   it('render_storePreviewThen500_replacesPreviewWithError', async () => {
     const cmp = setup();
-    TestBed.inject(QuotesStore).quotes.set([quoteA]);
+    seedStore([quoteA]);
     await open('1');
 
     http.expectOne('/api/quotes/1').flush('x', { status: 500, statusText: 'Server Error' });

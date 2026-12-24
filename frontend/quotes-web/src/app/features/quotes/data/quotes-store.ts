@@ -17,79 +17,97 @@ export class QuotesStore {
   private moreRequest?: Subscription;
   private page = 1;
   private scrollTop = 0;
+  private notice = '';
 
-  readonly quotes = signal<Quote[]>([]);
-  readonly query = signal('');
-  readonly status = signal<LoadStatus>('idle');
-  readonly loadError = signal('');
+  private readonly _quotes = signal<Quote[]>([]);
+  private readonly _query = signal('');
+  private readonly _status = signal<LoadStatus>('idle');
+  private readonly _loadError = signal('');
+  private readonly _hasMore = signal(false);
+  private readonly _loadingMore = signal(false);
+  private readonly _moreError = signal('');
+  private readonly _lastOpenedId = signal<number | null>(null);
 
-  readonly hasMore = signal(false);
-  readonly loadingMore = signal(false);
-  readonly moreError = signal('');
-
-  readonly lastOpenedId = signal<number | null>(null);
+  readonly quotes = this._quotes.asReadonly();
+  readonly query = this._query.asReadonly();
+  readonly status = this._status.asReadonly();
+  readonly loadError = this._loadError.asReadonly();
+  readonly hasMore = this._hasMore.asReadonly();
+  readonly loadingMore = this._loadingMore.asReadonly();
+  readonly moreError = this._moreError.asReadonly();
+  readonly lastOpenedId = this._lastOpenedId.asReadonly();
 
   readonly visibleQuotes = computed(() => {
-    const term = this.query().trim().toLowerCase();
+    const term = this._query().trim().toLowerCase();
     if (term === '') {
-      return this.quotes();
+      return this._quotes();
     }
-    return this.quotes().filter(
+    return this._quotes().filter(
       (q) => q.author.toLowerCase().includes(term) || q.text.toLowerCase().includes(term),
     );
   });
 
   ensureLoaded(): void {
-    if (this.status() === 'loading' || this.status() === 'success') {
+    if (this._status() === 'loading' || this._status() === 'success') {
       return;
     }
     this.load();
   }
 
   load(): void {
-    this.request?.unsubscribe();
-    this.moreRequest?.unsubscribe();
-    this.loadingMore.set(false);
-    this.moreError.set('');
-    this.status.set('loading');
+    this.cancelRequests();
+    this._status.set('loading');
     this.request = this.api.getPage(1, PAGE_SIZE).subscribe({
       next: (quotes) => {
         this.page = 1;
-        this.hasMore.set(quotes.length === PAGE_SIZE);
-        this.quotes.set(quotes);
-        this.status.set('success');
+        this._hasMore.set(quotes.length === PAGE_SIZE);
+        this._quotes.set(quotes);
+        this._status.set('success');
       },
       error: (error: unknown) => {
-        this.loadError.set(toAppError(error).message);
-        this.status.set('error');
+        this._loadError.set(toAppError(error).message);
+        this._status.set('error');
       },
     });
   }
 
   loadMore(): void {
-    if (this.loadingMore() || !this.hasMore()) {
+    if (this._status() !== 'success' || this._loadingMore() || !this._hasMore()) {
       return;
     }
     const nextPage = this.page + 1;
-    this.loadingMore.set(true);
-    this.moreError.set('');
+    this._loadingMore.set(true);
+    this._moreError.set('');
     this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE).subscribe({
       next: (quotes) => {
         this.page = nextPage;
-        this.hasMore.set(quotes.length === PAGE_SIZE);
-        const known = new Set(this.quotes().map((q) => q.id));
-        this.quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
-        this.loadingMore.set(false);
+        this._hasMore.set(quotes.length === PAGE_SIZE);
+        const known = new Set(this._quotes().map((q) => q.id));
+        this._quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
+        this._loadingMore.set(false);
       },
       error: (error: unknown) => {
-        this.loadingMore.set(false);
-        this.moreError.set(toAppError(error).message);
+        this._loadingMore.set(false);
+        this._moreError.set(toAppError(error).message);
       },
     });
   }
 
+  invalidate(): void {
+    this.cancelRequests();
+    this._status.set('idle');
+  }
+
+  setQuery(value: string): void {
+    this._query.set(value);
+  }
+
+  clearQuery(): void {
+    this._query.set('');
+  }
+
   markOpened(id: number): void {
-    this.lastOpenedId.set(id);
+    this._lastOpenedId.set(id);
   }
 
   saveScroll(top: number): void {
@@ -101,5 +119,23 @@ export class QuotesStore {
     const top = this.scrollTop;
     this.scrollTop = 0;
     return top;
+  }
+
+  showNotice(text: string): void {
+    this.notice = text;
+  }
+
+  /** Returns the notice once, so Back or a later visit does not show it again. */
+  takeNotice(): string {
+    const text = this.notice;
+    this.notice = '';
+    return text;
+  }
+
+  private cancelRequests(): void {
+    this.request?.unsubscribe();
+    this.moreRequest?.unsubscribe();
+    this._loadingMore.set(false);
+    this._moreError.set('');
   }
 }
