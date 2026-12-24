@@ -2,9 +2,10 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
+import { Quote } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
 import { QuoteForm } from '../quote-form/quote-form';
 import { QuoteNew } from './quote-new';
@@ -59,15 +60,20 @@ describe('QuoteNew', () => {
     el().remove();
   });
 
-  it('quoteForm_created_reloadsPageOneOfTheList', async () => {
+  it('quoteForm_created_marksListStaleSetsNoticeAndNavigatesHome', async () => {
     await setup();
     const store = TestBed.inject(QuotesStore);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    store.ensureLoaded();
+    http.expectOne((r) => r.url === '/api/quotes').flush([]);
+    expect(store.status()).toBe('success');
+    const saved: Quote = { id: 12, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' };
 
-    fixture.debugElement.query(By.directive(QuoteForm)).componentInstance.created.emit();
+    fixture.debugElement.query(By.directive(QuoteForm)).componentInstance.created.emit(saved);
 
-    expect(store.status()).toBe('loading');
-    http
-      .expectOne((r) => r.url === '/api/quotes' && r.params.get('page') === '1')
-      .flush([]);
+    expect(store.status()).toBe('idle');
+    http.expectNone((r) => r.url === '/api/quotes');
+    expect(store.takeNotice()).toBe('Quote 12 added successfully');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/'], { replaceUrl: true });
   });
 });

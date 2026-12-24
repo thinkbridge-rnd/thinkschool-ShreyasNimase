@@ -27,6 +27,26 @@ public abstract class QuotesEndpointsTests
     }
 
     [Fact]
+    public async Task GetQuotes_SeveralQuotes_ReturnsNewestFirstAcrossPages()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var first = await CreateQuoteAsync(client);
+        var second = await CreateQuoteAsync(client);
+        var third = await CreateQuoteAsync(client);
+
+        // Act
+        var pageOne = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?page=1&size=2");
+        var pageTwo = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?page=2&size=2");
+
+        // Assert
+        pageOne!.Select(q => q.Id).Should().Equal(third, second);
+        pageTwo!.Select(q => q.Id).Should().Equal(first);
+    }
+
+    [Fact]
     public async Task Get_AnyEndpoint_ReturnsCorrelationIdHeader()
     {
         // Arrange

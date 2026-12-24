@@ -48,34 +48,47 @@ describe('QuotesStore', () => {
   describe('visibleQuotes', () => {
     it('visibleQuotes_queryEmpty_returnsAllQuotes', () => {
       setup();
-      store.quotes.set(quotes);
+      store.ensureLoaded();
+      pageRequest(1).flush(quotes);
+
       expect(store.visibleQuotes()).toHaveLength(3);
     });
 
     it('visibleQuotes_queryChanges_filtersByAuthorOrTextIgnoringCase', () => {
       setup();
-      store.quotes.set(quotes);
+      store.ensureLoaded();
+      pageRequest(1).flush(quotes);
 
-      store.query.set('TURING');
+      store.setQuery('TURING');
       expect(store.visibleQuotes().map((q) => q.id)).toEqual([2]);
 
-      store.query.set('a ship');
+      store.setQuery('a ship');
       expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
 
-      store.query.set('nothing matches this');
+      store.setQuery('nothing matches this');
       expect(store.visibleQuotes()).toEqual([]);
 
-      store.query.set('  ');
+      store.setQuery('  ');
       expect(store.visibleQuotes()).toHaveLength(3);
     });
 
     it('visibleQuotes_quotesChange_recomputes', () => {
       setup();
-      store.query.set('grace');
+      store.setQuery('grace');
       expect(store.visibleQuotes()).toEqual([]);
 
-      store.quotes.set(quotes);
+      store.ensureLoaded();
+      pageRequest(1).flush(quotes);
       expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
+    });
+
+    it('clearQuery_afterSetQuery_emptiesTheQuery', () => {
+      setup();
+      store.setQuery('turing');
+
+      store.clearQuery();
+
+      expect(store.query()).toBe('');
     });
   });
 
@@ -107,7 +120,7 @@ describe('QuotesStore', () => {
       pageRequest(1).flush(makeQuotes(1, 20));
       store.loadMore();
       pageRequest(2).flush(makeQuotes(21, 20));
-      store.query.set('Text 3');
+      store.setQuery('Text 3');
 
       store.ensureLoaded();
 
@@ -218,6 +231,19 @@ describe('QuotesStore', () => {
       pageRequest(2);
     });
 
+    it('loadMore_loadInFlight_makesNoRequest', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.load();
+
+      store.loadMore();
+
+      http.expectNone((r) => r.params.get('page') === '2');
+      expect(store.loadingMore()).toBe(false);
+      pageRequest(1);
+    });
+
     it('loadMore_requestFails_keepsQuotesAndRetryRequestsSamePage', () => {
       setup();
       store.load();
@@ -281,6 +307,53 @@ describe('QuotesStore', () => {
     });
   });
 
+  describe('invalidate', () => {
+    it('invalidate_loadedList_nextEnsureLoadedReloadsPageOne', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(21, 20));
+
+      store.invalidate();
+      expect(store.status()).toBe('idle');
+      expect(store.quotes()).toHaveLength(40);
+      http.expectNone((r) => r.url === '/api/quotes');
+
+      store.ensureLoaded();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      expect(store.status()).toBe('success');
+      expect(store.quotes()).toHaveLength(20);
+    });
+
+    it('invalidate_loadMoreInFlight_cancelsItAndClearsLoadingMore', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 20));
+      store.loadMore();
+      const more = pageRequest(2);
+
+      store.invalidate();
+
+      expect(more.cancelled).toBe(true);
+      expect(store.loadingMore()).toBe(false);
+      expect(store.status()).toBe('idle');
+    });
+
+    it('invalidate_loadInFlight_cancelsItAndNextEnsureLoadedStartsAgain', () => {
+      setup();
+      store.load();
+      const pending = pageRequest(1);
+
+      store.invalidate();
+      expect(pending.cancelled).toBe(true);
+      expect(store.status()).toBe('idle');
+
+      store.ensureLoaded();
+      pageRequest(1);
+    });
+  });
+
   describe('list position', () => {
     it('markOpened_id_remembersTheLastOpenedQuote', () => {
       setup();
@@ -296,6 +369,18 @@ describe('QuotesStore', () => {
 
       expect(store.takeScroll()).toBe(480);
       expect(store.takeScroll()).toBe(0);
+    });
+  });
+
+  describe('notice', () => {
+    it('takeNotice_afterShowNotice_returnsItOnceThenEmpty', () => {
+      setup();
+      expect(store.takeNotice()).toBe('');
+
+      store.showNotice('Quote #7 added.');
+
+      expect(store.takeNotice()).toBe('Quote #7 added.');
+      expect(store.takeNotice()).toBe('');
     });
   });
 });

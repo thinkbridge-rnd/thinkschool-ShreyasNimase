@@ -19,6 +19,7 @@ import {
 } from '@angular/forms';
 
 import { toAppError } from '../../../core/errors/app-error';
+import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 
 // Keep in step with Quote.MaxAuthorLength and Quote.MaxTextLength in the API.
@@ -57,7 +58,7 @@ export class QuoteForm {
   private readonly authorInput = viewChild.required<ElementRef<HTMLInputElement>>('authorInput');
   private readonly textInput = viewChild.required<ElementRef<HTMLTextAreaElement>>('textInput');
 
-  readonly created = output<void>();
+  readonly created = output<Quote>();
 
   readonly maxAuthor = MAX_AUTHOR_LENGTH;
   readonly maxText = MAX_TEXT_LENGTH;
@@ -131,11 +132,9 @@ export class QuoteForm {
         this.submitting.set(false);
         this.submitted.set(false);
         this.form.reset();
-        this.successMessage.set(
-          `Quote #${quote.id} added. The list shows oldest first, so it may be on a later page.`,
-        );
+        this.successMessage.set(`Quote ${quote.id} added successfully`);
         this.focus(this.authorInput().nativeElement);
-        this.created.emit();
+        this.created.emit(quote);
       },
       error: (error: unknown) => {
         this.submitting.set(false);

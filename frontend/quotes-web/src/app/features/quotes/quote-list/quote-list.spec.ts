@@ -114,7 +114,7 @@ describe('QuoteList', () => {
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      store.query.set('zzz');
+      store.setQuery('zzz');
       await fixture.whenStable();
       expect(el().textContent).toContain('No quotes match "zzz".');
 
@@ -198,7 +198,7 @@ describe('QuoteList', () => {
       http
         .expectOne((r) => r.url === '/api/quotes' && r.params.get('page') === '2')
         .flush([{ ...quotes[1], id: 21, text: 'Text 21' }]);
-      store.query.set('Text 2');
+      store.setQuery('Text 2');
       store.markOpened(21);
       fixture.destroy();
 
@@ -343,7 +343,7 @@ describe('QuoteList', () => {
       await fixture.whenStable();
       expect(el().textContent).not.toContain('Searching loaded quotes only');
 
-      store.query.set('Text 3');
+      store.setQuery('Text 3');
       await fixture.whenStable();
       expect(el().textContent).toContain('Searching loaded quotes only');
 
@@ -365,6 +365,81 @@ describe('QuoteList', () => {
 
       expect(store.status()).toBe('loading');
       pageRequest(1);
+    });
+  });
+
+  describe('notice', () => {
+    const added = 'Quote 12 added successfully';
+
+    function noticeStatus(): HTMLElement | null {
+      return el().querySelector<HTMLElement>('.quotes__notice [role="status"]');
+    }
+
+    function dismissButton(): HTMLButtonElement | null {
+      return el().querySelector<HTMLButtonElement>('.quotes__notice button');
+    }
+
+    it('render_noticeInStore_showsItInTheStatusLineAndFocusesTheHeading', async () => {
+      configure();
+      store.showNotice(added);
+      create();
+      document.body.appendChild(el());
+      await fixture.whenStable();
+
+      const focused = document.activeElement;
+      flushQuotes(quotes);
+      el().remove();
+
+      expect(noticeStatus()?.textContent?.trim()).toBe(added);
+      expect(dismissButton()?.textContent?.trim()).toBe('Dismiss');
+      const heading = el().querySelector('#quotes-heading');
+      expect(heading?.getAttribute('tabindex')).toBe('-1');
+      expect(focused).toBe(heading);
+    });
+
+    it('render_noNotice_keepsAnEmptyStatusLineAndDoesNotMoveFocus', async () => {
+      setup();
+      document.body.appendChild(el());
+      await fixture.whenStable();
+
+      const focused = document.activeElement;
+      flushQuotes(quotes);
+      el().remove();
+
+      expect(noticeStatus()).not.toBeNull();
+      expect(noticeStatus()?.textContent?.trim()).toBe('');
+      expect(dismissButton()).toBeNull();
+      expect(focused).not.toBe(el().querySelector('#quotes-heading'));
+    });
+
+    it('dismiss_clicked_removesTheNotice', async () => {
+      configure();
+      store.showNotice(added);
+      create();
+      await fixture.whenStable();
+      flushQuotes(quotes);
+
+      dismissButton()?.click();
+      await fixture.whenStable();
+
+      expect(noticeStatus()?.textContent?.trim()).toBe('');
+      expect(dismissButton()).toBeNull();
+    });
+
+    it('render_returningToList_doesNotShowTheNoticeAgain', async () => {
+      configure();
+      store.showNotice(added);
+      create();
+      await fixture.whenStable();
+      flushQuotes(quotes);
+      expect(noticeStatus()?.textContent?.trim()).toBe(added);
+      fixture.destroy();
+
+      create();
+      await fixture.whenStable();
+
+      expect(noticeStatus()?.textContent?.trim()).toBe('');
+      expect(dismissButton()).toBeNull();
     });
   });
 
@@ -428,7 +503,7 @@ describe('QuoteList', () => {
       await fixture.whenStable();
       expect(title.getTitle()).toBe('Quotes (3)');
 
-      store.query.set('ada');
+      store.setQuery('ada');
       await fixture.whenStable();
       expect(title.getTitle()).toBe('Quotes (1)');
     });

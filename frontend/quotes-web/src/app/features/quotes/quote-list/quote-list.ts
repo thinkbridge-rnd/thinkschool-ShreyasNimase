@@ -29,11 +29,22 @@ export class QuoteList {
   protected readonly store = inject(QuotesStore);
 
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   readonly userName = computed(() => this.auth.email().split('@')[0]);
   readonly loggedOut = signal(false);
+  readonly notice = signal('');
 
   constructor() {
+    const notice = this.store.takeNotice();
+    if (notice !== '') {
+      // Filled after the first render so screen readers announce the status change.
+      afterNextRender(() => {
+        this.notice.set(notice);
+        this.heading().nativeElement.focus();
+      });
+    }
+
     effect(() => {
       const count = this.store.visibleQuotes().length;
       this.titleService.setTitle(
@@ -83,10 +94,14 @@ export class QuoteList {
   }
 
   onSearch(event: Event): void {
-    this.store.query.set((event.target as HTMLInputElement).value);
+    this.store.setQuery((event.target as HTMLInputElement).value);
+  }
+
+  dismissNotice(): void {
+    this.notice.set('');
   }
 
   clearSearch(): void {
-    this.store.query.set('');
+    this.store.clearQuery();
   }
 }

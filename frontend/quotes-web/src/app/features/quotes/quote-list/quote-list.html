@@ -1,6 +1,6 @@
 <section class="quotes" aria-labelledby="quotes-heading">
   <header class="quotes__header">
-    <h1 id="quotes-heading">Quotes</h1>
+    <h1 id="quotes-heading" #heading tabindex="-1">Quotes</h1>
     <div class="quotes__actions">
       <button type="button" class="header-btn header-btn--secondary" (click)="store.load()">
         <span aria-hidden="true">↻</span>
@@ -33,6 +33,13 @@
   </header>
 
   <p role="status" class="quotes__auth-status">{{ loggedOut() ? 'You are logged out.' : '' }}</p>
+
+  <div class="quotes__notice" [class.quotes__notice--shown]="notice() !== ''">
+    <p role="status">{{ notice() }}</p>
+    @if (notice() !== '') {
+      <button type="button" (click)="dismissNotice()">Dismiss</button>
+    }
+  </div>
 
   <div class="quotes__main">
     @switch (store.status()) {

@@ -6,6 +6,7 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { App } from './app';
 import { routes } from './app.routes';
 import { Auth } from './core/auth/auth';
+import { QuotesStore } from './features/quotes/data/quotes-store';
 
 describe('App', () => {
   function configure(): void {
@@ -86,6 +87,70 @@ describe('App', () => {
     expect(el.querySelector('app-quote-new app-quote-form')).not.toBeNull();
     expect(el.querySelector('app-quote-detail')).toBeNull();
     TestBed.inject(HttpTestingController).expectNone('/api/quotes/new');
+  });
+
+  it('newQuote_savedSuccessfully_endsOnTheListWithTheNoticeAndFocusedHeading', async () => {
+    configure();
+    signIn();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(App);
+    const el = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(el);
+    await TestBed.inject(Router).navigateByUrl('/quotes/new');
+    await fixture.whenStable();
+
+    const author = el.querySelector('#quote-author') as HTMLInputElement;
+    const text = el.querySelector('#quote-text') as HTMLTextAreaElement;
+    author.value = 'Ada';
+    author.dispatchEvent(new Event('input'));
+    text.value = 'Hello';
+    text.dispatchEvent(new Event('input'));
+    (el.querySelector('.quote-form button[type="submit"]') as HTMLButtonElement).click();
+    http
+      .expectOne((r) => r.method === 'POST' && r.url === '/api/quotes')
+      .flush(
+        { id: 12, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' },
+        { status: 201, statusText: 'Created' },
+      );
+    await fixture.whenStable();
+    const focused = document.activeElement;
+    el.remove();
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(el.querySelector('app-quote-new')).toBeNull();
+    expect(el.querySelector('.quotes__notice [role="status"]')?.textContent?.trim()).toBe(
+      'Quote 12 added successfully',
+    );
+    expect(focused).toBe(el.querySelector('#quotes-heading'));
+    http.expectOne((r) => r.method === 'GET' && r.url === '/api/quotes');
+  });
+
+  it('newQuote_saveFails_staysOnTheFormWithAFriendlyErrorAndNoNotice', async () => {
+    configure();
+    signIn();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(App);
+    const el = fixture.nativeElement as HTMLElement;
+    await TestBed.inject(Router).navigateByUrl('/quotes/new');
+    await fixture.whenStable();
+
+    const author = el.querySelector('#quote-author') as HTMLInputElement;
+    const text = el.querySelector('#quote-text') as HTMLTextAreaElement;
+    author.value = 'Ada';
+    author.dispatchEvent(new Event('input'));
+    text.value = 'Hello';
+    text.dispatchEvent(new Event('input'));
+    (el.querySelector('.quote-form button[type="submit"]') as HTMLButtonElement).click();
+    http
+      .expectOne((r) => r.method === 'POST' && r.url === '/api/quotes')
+      .flush('SQL exploded', { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/quotes/new');
+    expect(el.querySelector('.quote-form [role="alert"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('SQL exploded');
+    expect(author.value).toBe('Ada');
+    expect(TestBed.inject(QuotesStore).takeNotice()).toBe('');
   });
 
   it('route_quoteDetailWithTextId_stillShowsTheInvalidLinkPage', async () => {

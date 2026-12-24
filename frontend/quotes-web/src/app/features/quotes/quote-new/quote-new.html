@@ -7,6 +7,6 @@
   <h1 id="new-heading" #heading tabindex="-1">Add a quote</h1>
 
   <div class="new__card">
-    <app-quote-form (created)="store.load()" />
+    <app-quote-form (created)="onCreated($event)" />
   </div>
 </section>
