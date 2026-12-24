@@ -1,40 +1,53 @@
-/*
- * The card never scrolls away: its parent is one screen tall and only the list scrolls, so the card
- * keeps its size (flex: none) and nothing can slide behind it. position: sticky with a 1rem (16px)
- * top is the fallback for very short screens, where the page itself scrolls. Narrow screens cap
- * its height and scroll inside it, so a long quote can't push the list off a 360px screen.
- */
 :host {
   display: block;
-  flex: none;
-  position: sticky;
-  top: 1rem;
-  z-index: 1;
-  max-height: 35vh;
-  max-height: 35dvh;
-  overflow-y: auto;
+}
+
+.detail {
+  box-sizing: border-box;
+  max-width: 48rem;
+  margin: 0 auto;
   padding: 1rem;
+}
+
+.detail__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  color: var(--color-accent-hover); /* about 6.5:1 on the paper background */
+  font-weight: 600;
+}
+
+.detail__back:hover {
+  color: var(--color-ink);
+}
+
+.detail__back:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+h1 {
+  margin: 0.5rem 0 1rem;
+  color: var(--color-ink);
+}
+
+h1:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.detail__card {
+  padding: 1.5rem 1rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
 }
 
-@media (min-width: 48rem) {
-  :host {
-    align-self: start;
-    max-height: 100%;
-  }
-}
-
-h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-  color: var(--color-accent); /* about 5.0:1 on white */
-}
-
 .detail__status {
-  margin: 0;
+  margin: 0 0 1rem;
   color: var(--color-muted);
 }
 
@@ -60,6 +73,16 @@ h2 {
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.5rem;
   line-height: 1.4;
+}
+
+@media (min-width: 48rem) {
+  .detail__card {
+    padding: 2rem;
+  }
+
+  .detail__text {
+    font-size: 1.875rem;
+  }
 }
 
 .detail__author {
@@ -91,14 +114,6 @@ h2 {
 .detail__meta dd {
   margin: 0;
   color: var(--color-ink); /* labels stay muted, values are dark so they read first */
-}
-
-/* "Select a quote": a dashed placeholder. */
-.detail__status--idle {
-  padding: 1.25rem 1rem;
-  text-align: center;
-  border: 2px dashed var(--color-placeholder-border);
-  border-radius: var(--radius);
 }
 
 /* "Loading quote…": a small ring in the accent colour next to the text. */
@@ -135,6 +150,7 @@ h2 {
 
 /* Failure: red tinted box with a thick left bar. */
 .detail__error {
+  margin-top: 1rem;
   padding: 0.75rem 1rem;
   background: var(--color-error-bg);
   border: 1px solid var(--color-error);
@@ -143,8 +159,9 @@ h2 {
   color: var(--color-error);
 }
 
-/* Not found: a calmer sand-coloured notice, deliberately different from a failure. */
+/* Not found or bad link: a calmer sand-coloured notice, deliberately different from a failure. */
 .detail__notice {
+  margin-top: 1rem;
   padding: 0.75rem 1rem;
   background: var(--color-notice-bg);
   border: 1px solid var(--color-notice-border);

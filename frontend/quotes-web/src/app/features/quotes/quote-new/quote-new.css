@@ -1,0 +1,46 @@
+:host {
+  display: block;
+}
+
+.new {
+  box-sizing: border-box;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.new__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  color: var(--color-accent-hover);
+  font-weight: 600;
+}
+
+.new__back:hover {
+  color: var(--color-ink);
+}
+
+.new__back:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+h1 {
+  margin: 0.5rem 0 1rem;
+  color: var(--color-ink);
+}
+
+h1:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.new__card {
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}

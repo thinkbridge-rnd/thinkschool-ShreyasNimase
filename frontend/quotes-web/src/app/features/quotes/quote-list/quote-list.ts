@@ -1,6 +1,5 @@
 import {
   Component,
-  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -8,165 +7,72 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
-import { Location } from '@angular/common';
 import { Title } from '@angular/platform-browser';
-import { Router, RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { RouterLink } from '@angular/router';
 
 import { Auth } from '../../../core/auth/auth';
-import { toAppError } from '../../../core/errors/app-error';
-import { Quote } from '../data/quote.model';
-import { QuotesApi } from '../data/quotes-api';
-import { QuoteDetail } from '../quote-detail/quote-detail';
-import { QuoteForm } from '../quote-form/quote-form';
-
-export type LoadStatus = 'loading' | 'error' | 'success';
-
-const PAGE_SIZE = 20;
+import { QuotesStore } from '../data/quotes-store';
 
 @Component({
   selector: 'app-quote-list',
-  imports: [QuoteDetail, QuoteForm, RouterLink],
+  imports: [RouterLink],
   templateUrl: './quote-list.html',
   styleUrls: ['./quote-list.css', './quote-list-header.css'],
 })
 export class QuoteList {
-  private readonly api = inject(QuotesApi);
   private readonly titleService = inject(Title);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly auth = inject(Auth);
-  private readonly router = inject(Router);
-  private readonly location = inject(Location);
+  protected readonly store = inject(QuotesStore);
 
-  private request?: Subscription;
-
-  private moreRequest?: Subscription;
-
-  private page = 1;
-
-  readonly formOpen = signal(false);
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
 
   readonly userName = computed(() => this.auth.email().split('@')[0]);
   readonly loggedOut = signal(false);
 
-  readonly quotes = signal<Quote[]>([]);
-  readonly query = signal('');
-  readonly status = signal<LoadStatus>('loading');
-  readonly loadError = signal('');
-
-  readonly selectedId = signal<number | null>(null);
-
-  readonly hasMore = signal(false);
-  readonly loadingMore = signal(false);
-  readonly moreError = signal('');
-
-  readonly visibleQuotes = computed(() => {
-    const term = this.query().trim().toLowerCase();
-    if (term === '') {
-      return this.quotes();
-    }
-    return this.quotes().filter(
-      (q) => q.author.toLowerCase().includes(term) || q.text.toLowerCase().includes(term),
-    );
-  });
-
   constructor() {
     effect(() => {
-      const count = this.visibleQuotes().length;
+      const count = this.store.visibleQuotes().length;
       this.titleService.setTitle(
-        this.status() === 'success' ? `Quotes (${count})` : 'Quotes',
+        this.store.status() === 'success' ? `Quotes (${count})` : 'Quotes',
       );
     });
 
-    inject(DestroyRef).onDestroy(() => {
-      this.request?.unsubscribe();
-      this.moreRequest?.unsubscribe();
+    effect(() => {
+      const element = this.scroller()?.nativeElement;
+      if (!element) {
+        return;
+      }
+      const top = this.store.takeScroll();
+      if (top > 0) {
+        afterNextRender(() => (element.scrollTop = top), { injector: this.injector });
+      }
     });
 
-    this.load();
-
-    const state = this.location.getState() as { openAddForm?: boolean } | null;
-    if (state?.openAddForm && this.auth.isSignedIn()) {
-      this.openForm();
-    }
-  }
-
-  load(): void {
-    this.request?.unsubscribe();
-    this.moreRequest?.unsubscribe();
-    this.loadingMore.set(false);
-    this.moreError.set('');
-    this.status.set('loading');
-    this.request = this.api.getPage(1, PAGE_SIZE).subscribe({
-      next: (quotes) => {
-        this.page = 1;
-        this.hasMore.set(quotes.length === PAGE_SIZE);
-        this.quotes.set(quotes);
-        const selected = this.selectedId();
-        if (selected !== null && !quotes.some((q) => q.id === selected)) {
-          this.selectedId.set(null);
-        }
-        this.status.set('success');
-      },
-      error: (error: unknown) => {
-        this.loadError.set(toAppError(error).message);
-        this.status.set('error');
-      },
-    });
-  }
-
-  loadMore(): void {
-    if (this.loadingMore() || !this.hasMore()) {
-      return;
-    }
-    const nextPage = this.page + 1;
-    this.loadingMore.set(true);
-    this.moreError.set('');
-    this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE).subscribe({
-      next: (quotes) => {
-        this.page = nextPage;
-        this.hasMore.set(quotes.length === PAGE_SIZE);
-        const known = new Set(this.quotes().map((q) => q.id));
-        this.quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
-        this.loadingMore.set(false);
-      },
-      error: (error: unknown) => {
-        this.loadingMore.set(false);
-        this.moreError.set(toAppError(error).message);
-      },
-    });
-  }
-
-  toggleForm(): void {
-    if (this.formOpen()) {
-      this.formOpen.set(false);
-    } else if (this.auth.isSignedIn()) {
-      this.openForm();
-    } else {
-      void this.router.navigate(['/login'], {
-        queryParams: { returnUrl: '/quotes', reason: 'add-quote' },
-      });
-    }
-  }
-
-  closeForm(): void {
-    this.formOpen.set(false);
-    this.focus('.quotes__add-button');
+    this.store.ensureLoaded();
   }
 
   logOut(): void {
-    this.formOpen.set(false);
     this.auth.signOut();
     this.loggedOut.set(true);
     this.focus('.quotes__login');
   }
 
-  private openForm(): void {
-    this.loggedOut.set(false);
-    this.formOpen.set(true);
-    this.focus('#quote-author');
+  open(event: Event, id: number): void {
+    this.store.markOpened(id);
+    // Set now, not at the next render: the browser snapshots the old page as navigation starts.
+    (event.currentTarget as HTMLElement).style.setProperty('view-transition-name', `quote-${id}`);
+  }
+
+  transitionName(id: number): string | null {
+    return this.store.lastOpenedId() === id ? `quote-${id}` : null;
+  }
+
+  onScroll(event: Event): void {
+    this.store.saveScroll((event.target as HTMLElement).scrollTop);
   }
 
   private focus(selector: string): void {
@@ -176,15 +82,11 @@ export class QuoteList {
     );
   }
 
-  select(id: number): void {
-    this.selectedId.set(id);
-  }
-
   onSearch(event: Event): void {
-    this.query.set((event.target as HTMLInputElement).value);
+    this.store.query.set((event.target as HTMLInputElement).value);
   }
 
   clearSearch(): void {
-    this.query.set('');
+    this.store.query.set('');
   }
 }

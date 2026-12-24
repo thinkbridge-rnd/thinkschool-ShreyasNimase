@@ -2,20 +2,14 @@
   <header class="quotes__header">
     <h1 id="quotes-heading">Quotes</h1>
     <div class="quotes__actions">
-      <button type="button" class="header-btn header-btn--secondary" (click)="load()">
+      <button type="button" class="header-btn header-btn--secondary" (click)="store.load()">
         <span aria-hidden="true">↻</span>
         Refresh
       </button>
-      <button
-        type="button"
-        class="header-btn header-btn--primary quotes__add-button"
-        aria-controls="quotes-add"
-        [attr.aria-expanded]="formOpen()"
-        (click)="toggleForm()"
-      >
+      <a class="header-btn header-btn--primary quotes__add-button" routerLink="/quotes/new">
         <span aria-hidden="true">+</span>
         Add a quote
-      </button>
+      </a>
       <span class="header-divider" aria-hidden="true"></span>
       @if (auth.isSignedIn()) {
         <span class="header-user">{{ userName() }}</span>
@@ -40,100 +34,89 @@
 
   <p role="status" class="quotes__auth-status">{{ loggedOut() ? 'You are logged out.' : '' }}</p>
 
-  <div id="quotes-add" class="quotes__add" [hidden]="!formOpen()">
-    <button type="button" class="quotes__close" aria-label="Close form" (click)="closeForm()">
-      <span aria-hidden="true">✕</span>
-    </button>
-    <app-quote-form (created)="load()" />
-  </div>
-
-  <div class="quotes__layout">
-    <app-quote-detail [quoteId]="selectedId()" />
-
-    <div class="quotes__main">
-      @switch (status()) {
-        @case ('loading') {
-          <p role="status" class="quotes__loading">Loading quotes…</p>
-        }
-        @case ('error') {
-          <div role="alert" class="quotes__error">
-            <p>{{ loadError() }}</p>
-            <button type="button" (click)="load()">Try again</button>
+  <div class="quotes__main">
+    @switch (store.status()) {
+      @case ('loading') {
+        <p role="status" class="quotes__loading">Loading quotes…</p>
+      }
+      @case ('error') {
+        <div role="alert" class="quotes__error">
+          <p>{{ store.loadError() }}</p>
+          <button type="button" (click)="store.load()">Try again</button>
+        </div>
+      }
+      @case ('success') {
+        <div class="quotes__search">
+          <label for="quote-search">Search by author or text</label>
+          <div class="quotes__search-row">
+            <input
+              id="quote-search"
+              type="search"
+              autocomplete="off"
+              [value]="store.query()"
+              (input)="onSearch($event)"
+            />
+            @if (store.query() !== '') {
+              <button type="button" (click)="clearSearch()">Clear search</button>
+            }
           </div>
+        </div>
+
+        <p role="status">
+          Showing {{ store.visibleQuotes().length }} of {{ store.quotes().length }}
+          {{ store.hasMore() ? 'loaded quotes' : 'quotes' }}
+        </p>
+
+        @if (store.hasMore() && store.query().trim() !== '') {
+          <p class="quotes__hint">Searching loaded quotes only. Load more to search further.</p>
         }
-        @case ('success') {
-          <div class="quotes__search">
-            <label for="quote-search">Search by author or text</label>
-            <div class="quotes__search-row">
-              <input
-                id="quote-search"
-                type="search"
-                autocomplete="off"
-                [value]="query()"
-                (input)="onSearch($event)"
-              />
-              @if (query() !== '') {
-                <button type="button" (click)="clearSearch()">Clear search</button>
+
+        <div #scroller class="quotes__scroll" (scroll)="onScroll($event)">
+          @if (store.quotes().length === 0) {
+            <p class="quotes__empty">There are no quotes yet.</p>
+          } @else if (store.visibleQuotes().length === 0) {
+            <p class="quotes__empty">No quotes match "{{ store.query() }}".</p>
+          } @else {
+            <ul class="quotes__list">
+              @for (quote of store.visibleQuotes(); track quote.id) {
+                <li>
+                  <a
+                    class="quotes__item"
+                    [routerLink]="['/quotes', quote.id]"
+                    [style.view-transition-name]="transitionName(quote.id)"
+                    (click)="open($event, quote.id)"
+                  >
+                    <span class="quotes__text">{{ quote.text }}</span>
+                    <span class="quotes__author">{{ quote.author }}</span>
+                  </a>
+                </li>
               }
-            </div>
-          </div>
-
-          <p role="status">
-            Showing {{ visibleQuotes().length }} of {{ quotes().length }}
-            {{ hasMore() ? 'loaded quotes' : 'quotes' }}
-          </p>
-
-          @if (hasMore() && query().trim() !== '') {
-            <p class="quotes__hint">Searching loaded quotes only. Load more to search further.</p>
+            </ul>
           }
 
-          <div class="quotes__scroll">
-            @if (quotes().length === 0) {
-              <p class="quotes__empty">There are no quotes yet.</p>
-            } @else if (visibleQuotes().length === 0) {
-              <p class="quotes__empty">No quotes match "{{ query() }}".</p>
-            } @else {
-              <ul class="quotes__list">
-                @for (quote of visibleQuotes(); track quote.id) {
-                  <li>
-                    <button
-                      type="button"
-                      class="quotes__item"
-                      [attr.aria-pressed]="quote.id === selectedId()"
-                      (click)="select(quote.id)"
-                    >
-                      <span class="quotes__text">{{ quote.text }}</span>
-                      <span class="quotes__author">{{ quote.author }}</span>
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
+          @if (store.quotes().length > 0) {
+            <p role="status" class="quotes__more-status">
+              {{ store.loadingMore() ? 'Loading more quotes…' : '' }}
+            </p>
 
-            @if (quotes().length > 0) {
-              <p role="status" class="quotes__more-status">
-                {{ loadingMore() ? 'Loading more quotes…' : '' }}
-              </p>
-
-              @if (moreError()) {
-                <div role="alert" class="quotes__error">
-                  <p>{{ moreError() }}</p>
-                  <button type="button" (click)="loadMore()">Try again</button>
-                </div>
-              } @else if (hasMore()) {
-                <button
-                  type="button"
-                  class="quotes__more"
-                  [attr.aria-disabled]="loadingMore()"
-                  (click)="loadMore()"
-                >
-                  {{ loadingMore() ? 'Loading more…' : 'Load more' }}
-                </button>
-              }
+            @if (store.moreError()) {
+              <div role="alert" class="quotes__error">
+                <p>{{ store.moreError() }}</p>
+                <button type="button" (click)="store.loadMore()">Try again</button>
+              </div>
+            } @else if (store.hasMore()) {
+              <button
+                type="button"
+                class="quotes__more"
+                [attr.aria-disabled]="store.loadingMore()"
+                (click)="store.loadMore()"
+              >
+                {{ store.loadingMore() ? 'Loading more…' : 'Load more' }}
+              </button>
             }
-          </div>
-        }
+          }
+        </div>
       }
-    </div>
+    }
   </div>
 </section>
