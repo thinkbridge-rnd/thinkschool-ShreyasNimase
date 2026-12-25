@@ -166,7 +166,7 @@ token at run time and stores nothing. It needs three repository variables: `AZUR
 
 Limits: the API's reads are public, so they can still be called without the proxy; there is no custom domain.
 
-TODO: record the first successful deploy and the live checks.
+First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/day17/piece1-swa-deploy/verification.md).
 
 ## Endpoints
 

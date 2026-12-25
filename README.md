@@ -118,7 +118,7 @@ Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes A
 ```
 
 Pushing to `main` deploys the site and the Function. Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
-(TODO: confirm after the first successful `deploy-web.yml` run).
+(checks: [`verification.md`](submissions/day17/piece1-swa-deploy/verification.md)).
 How it works, settings and limits: [`docs/quotes-api.md`](docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
 
 ## More

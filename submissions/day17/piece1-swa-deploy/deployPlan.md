@@ -46,25 +46,25 @@ Every code change and every command that creates or changes Azure resources need
 - [x] 1. Write `brief.md`: target URL, endpoints, auth model, limits.
 - [x] 2. Build the proxy Function in `src/QuotesProxy` (.NET 10) with `ManagedIdentityCredential`. Unit tests cover the route list and which token is sent.
 - [x] 3. Frontend: the interceptor also sends the login token in `X-User-Token`, in case SWA overwrites `Authorization`.
-- [ ] 4. API: log the calling app's ID for Entra tokens, test it, redeploy. Code and tests done; the redeploy is still to do.
-  - After the redeploy, check that `CallerAppId` really appears in the Container App console logs.
+- [x] 4. API: log the calling app's ID for Entra tokens, test it, redeploy.
+  - Checked after the redeploy: `CallerAppId` appears in the Container App console logs.
 - [x] 5. Add `public/robots.txt` and finish `public/staticwebapp.config.json`. Check both are in `dist/quotes-web/browser`.
-- [ ] 6. Create the SWA (Standard), Function app, its identity and identity-based storage. Link the Function to the SWA.
+- [x] 6. Create the SWA (Standard), Function app, its identity and identity-based storage. Link the Function to the SWA.
   - Test the link with a Flex Consumption Function first. If it fails, stop and compare options with their cost. No plan that needs a storage key or other secret in app settings. Result (2026-12-25): the link works.
   - The Function needs a system-assigned identity and the `QuotesApi__BaseUrl` and `QuotesApi__ClientId` settings.
   - Connect the Function to Application Insights, so the proxy's error logs can be read. It sends them with its managed identity (`Monitoring Metrics Publisher` role).
-- [ ] 7. Add the GitHub Actions workflow: test, build, deploy. Sign in with OIDC and read the SWA deployment token at run time.
-- [ ] 8. Verify and record in `verification.md`.
+- [x] 7. Add the GitHub Actions workflow: test, build, deploy. Sign in with OIDC and read the SWA deployment token at run time.
+- [x] 8. Verify and record in `verification.md`.
 - [ ] 9. Submit. After the mentor's review, delete the Static Web App to stop the charge.
 
 ## Verification
 
-- [ ] The live URL loads, and refreshing `/quotes/1` works.
-- [ ] List, search, paging, detail, login and add quote work.
-- [ ] The API log shows the Function identity's app ID on a read. Compare `CallerAppId` with its application (client) ID, not its object (principal) ID.
-- [ ] Calling the Function directly, bypassing SWA, is refused.
-- [ ] No client secret in the repo, Function settings, SWA settings or GitHub.
-- [ ] Lighthouse on the live URL, incognito: all four categories 95 or higher, report saved.
+- [x] The live URL loads, and refreshing `/quotes/1` works.
+- [x] List, search, detail, login and add quote work. Load more is not tested live (only 3 quotes).
+- [x] The API log shows the Function identity's app ID on a read. Compare `CallerAppId` with its application (client) ID, not its object (principal) ID.
+- [x] Calling the Function directly, bypassing SWA, is refused.
+- [x] No client secret in the repo, Function settings, SWA settings or GitHub.
+- [x] Lighthouse on the live URL, incognito: all four categories 95 or higher, report saved.
 
 ## Submit
 
