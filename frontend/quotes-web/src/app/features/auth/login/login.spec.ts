@@ -60,6 +60,18 @@ describe('Login', () => {
     expect(type()).toBe('password');
   });
 
+  it.each([
+    ['/login?returnUrl=%2Fquotes%2Fnew', 'Please log in to create a quote.'],
+    ['/login?returnUrl=%2Fquotes', ''],
+    ['/login', ''],
+  ])('render_from%s_showsPrompt "%s"', async (url, expected) => {
+    await visit(url);
+    await harness.fixture.whenStable();
+
+    expect(el('.login__prompt').getAttribute('role')).toBe('status');
+    expect(el('.login__prompt').textContent?.trim()).toBe(expected);
+  });
+
   it('submit_empty_showsErrorsAndSendsNothing', async () => {
     await visit('/login');
 

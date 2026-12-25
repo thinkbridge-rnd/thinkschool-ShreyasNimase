@@ -94,6 +94,7 @@ export class QuotesStore {
 
   invalidate(): void {
     this.cancelRequests();
+    this.scrollTop = 0;
     this._status.set('idle');
   }
 

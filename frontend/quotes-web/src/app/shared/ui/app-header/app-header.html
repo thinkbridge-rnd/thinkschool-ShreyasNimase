@@ -1,0 +1,48 @@
+<header class="app-header">
+  <div class="app-header__start">
+    <a class="app-header__logo" routerLink="/">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28">
+        <rect width="24" height="24" rx="6" />
+        <path d="M6 8h5v5l-2 3H7l1.5-3H6zM13 8h5v5l-2 3h-2l1.5-3H13z" />
+      </svg>
+      <span>QuoteHub</span>
+    </a>
+    <ng-content select="[headerStart]" />
+  </div>
+
+  <div class="app-header__end">
+    <p role="status" class="app-header__status">{{ loggedOut() ? 'You are logged out.' : '' }}</p>
+    @if (auth.isSignedIn()) {
+      <div #account class="app-header__account" (focusout)="onFocusOut($event)">
+        <button
+          #avatar
+          type="button"
+          class="app-header__avatar"
+          aria-label="Account menu"
+          aria-controls="account-menu"
+          [attr.aria-expanded]="menuOpen()"
+          (click)="toggleMenu()"
+        >
+          <span aria-hidden="true">{{ initial() }}</span>
+        </button>
+        @if (menuOpen()) {
+          <div id="account-menu" class="app-header__menu">
+            <p class="app-header__label">Signed in as</p>
+            <p class="app-header__email">{{ auth.email() }}</p>
+            <button type="button" class="app-header__button app-header__logout" (click)="logOut()">
+              Logout
+            </button>
+          </div>
+        }
+      </div>
+    } @else {
+      <a
+        class="app-header__button app-header__button--primary app-header__login"
+        routerLink="/login"
+        [queryParams]="{ returnUrl: '/quotes' }"
+      >
+        Login
+      </a>
+    }
+  </div>
+</header>

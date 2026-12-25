@@ -17,6 +17,7 @@ export class Auth {
   private readonly signedInEmail = signal('');
 
   private refreshing?: Observable<string>;
+  private signOutNotice = false;
 
   // Stops a late refresh from reviving a signed-out session.
   private session = 0;
@@ -72,12 +73,19 @@ export class Auth {
 
   signOut(): void {
     const token = this.refreshToken;
+    this.signOutNotice = true;
     this.clear();
     if (token !== '') {
       this.http
         .post('/api/auth/logout', { refresh_token: token })
         .subscribe({ error: () => undefined });
     }
+  }
+
+  takeSignOutNotice(): boolean {
+    const pending = this.signOutNotice;
+    this.signOutNotice = false;
+    return pending;
   }
 
   private store(response: TokenResponse): void {

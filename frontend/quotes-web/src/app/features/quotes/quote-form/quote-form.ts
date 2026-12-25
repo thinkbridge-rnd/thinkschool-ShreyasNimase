@@ -1,6 +1,5 @@
 import {
-  Component,
-  ElementRef,
+  Component, ElementRef,
   Injector,
   afterNextRender,
   computed,
@@ -17,6 +16,7 @@ import {
   ReactiveFormsModule,
   ValidatorFn,
 } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import { toAppError } from '../../../core/errors/app-error';
 import { Quote } from '../data/quote.model';
@@ -47,7 +47,7 @@ function limitMessage(label: string, length: number, max: number): string {
 
 @Component({
   selector: 'app-quote-form',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './quote-form.html',
   styleUrl: './quote-form.css',
 })
@@ -73,7 +73,6 @@ export class QuoteForm {
 
   readonly submitted = signal(false);
   readonly submitting = signal(false);
-  readonly successMessage = signal('');
   readonly errorMessage = signal('');
 
   private readonly authorValue = toSignal(this.form.controls.author.valueChanges, {
@@ -118,7 +117,6 @@ export class QuoteForm {
       return;
     }
     this.submitted.set(true);
-    this.successMessage.set('');
     this.errorMessage.set('');
     if (this.form.invalid) {
       this.focusFirstInvalid();
@@ -132,8 +130,6 @@ export class QuoteForm {
         this.submitting.set(false);
         this.submitted.set(false);
         this.form.reset();
-        this.successMessage.set(`Quote ${quote.id} added successfully`);
-        this.focus(this.authorInput().nativeElement);
         this.created.emit(quote);
       },
       error: (error: unknown) => {

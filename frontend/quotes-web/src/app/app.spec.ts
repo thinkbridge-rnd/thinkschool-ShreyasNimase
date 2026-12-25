@@ -49,14 +49,15 @@ describe('App', () => {
     expect(el.querySelector('app-login')).not.toBeNull();
   });
 
-  it('route_quoteDetailSignedOut_endsOnLoginWithReturnUrl', async () => {
+  it('route_quoteDetailSignedOut_showsTheQuoteWithoutSigningIn', async () => {
     configure();
     const el = await visit('/quotes/1');
 
-    expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Fquotes%2F1');
-    expect(el.querySelector('app-login')).not.toBeNull();
-    expect(el.querySelector('app-quote-detail')).toBeNull();
-    TestBed.inject(HttpTestingController).expectNone('/api/quotes/1');
+    expect(TestBed.inject(Router).url).toBe('/quotes/1');
+    expect(el.querySelector('app-quote-detail')).not.toBeNull();
+    expect(el.querySelector('app-login')).toBeNull();
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/quotes/1');
+    expect(request.request.headers.has('Authorization')).toBe(false);
   });
 
   it('route_quoteDetailSignedIn_bindsTheParamAndLoadsThatQuote', async () => {
@@ -118,8 +119,8 @@ describe('App', () => {
 
     expect(TestBed.inject(Router).url).toBe('/');
     expect(el.querySelector('app-quote-new')).toBeNull();
-    expect(el.querySelector('.quotes__notice [role="status"]')?.textContent?.trim()).toBe(
-      'Quote 12 added successfully',
+    expect(el.querySelector('app-toast [role="status"]')?.textContent?.trim()).toBe(
+      'Quote added successfully',
     );
     expect(focused).toBe(el.querySelector('#quotes-heading'));
     http.expectOne((r) => r.method === 'GET' && r.url === '/api/quotes');
@@ -155,7 +156,6 @@ describe('App', () => {
 
   it('route_quoteDetailWithTextId_stillShowsTheInvalidLinkPage', async () => {
     configure();
-    signIn();
     const el = await visit('/quotes/abc');
 
     expect(el.querySelector('app-quote-detail [role="alert"]')?.textContent).toContain(
