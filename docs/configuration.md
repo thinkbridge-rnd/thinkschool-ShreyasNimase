@@ -17,6 +17,20 @@ identity (no password to store), and the Application Insights connection string 
 `KeyVault:Uri`. Tests use a fixed throwaway key set in code and run as `Testing`, so they never read user-secrets or call Azure.
 The Entra `TenantId` and `ClientId` in `appsettings.json` are identifiers, not secrets.
 
+## Proxy Function settings
+
+`src/QuotesProxy` has its own app settings on `func-quotes-proxy-sn01`. None is a password or key:
+
+| Setting | What |
+| --- | --- |
+| `QuotesApi__BaseUrl` | The API's URL. Must be `https`, or the Function does not start |
+| `QuotesApi__ClientId` | The API's Entra client ID, used to request the token. Must be a GUID |
+| `AzureWebJobsStorage__accountName` | The Function's storage account, reached with the managed identity. Key access is off on that account |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Where logs go. Microsoft does not treat it as a secret |
+| `APPLICATIONINSIGHTS_AUTHENTICATION_STRING` | `Authorization=AAD`: logs are sent with the managed identity |
+
+`az functionapp create` adds an `AzureWebJobsStorage` setting with a storage key. If the app is recreated, delete that setting.
+
 ## Typed options
 
 `JwtOptions`, `EntraOptions` and `ResilienceOptions` are bound from their sections with `AddOptions<T>().Bind(...)

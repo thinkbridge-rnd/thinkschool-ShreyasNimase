@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\QuotesApi\QuotesApi.csproj" />
+    <ProjectReference Include="..\..\src\QuotesProxy\QuotesProxy.csproj" />
     <Compile Include="..\Shared\FakeClock.cs" Link="Shared\FakeClock.cs" />
   </ItemGroup>
 

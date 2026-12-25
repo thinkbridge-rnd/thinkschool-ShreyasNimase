@@ -1,3 +1,4 @@
+using Serilog;
 using Serilog.Context;
 
 namespace QuotesApi.Extensions;
@@ -15,4 +16,11 @@ public static class LoggingExtensions
         });
         return app;
     }
+
+    public static IApplicationBuilder UseRequestLogging(this IApplicationBuilder app) =>
+        app.UseSerilogRequestLogging(o => o.EnrichDiagnosticContext = (log, http) =>
+        {
+            if (http.User.FindFirst("azp")?.Value is { } appId)
+                log.Set("CallerAppId", appId);
+        });
 }

@@ -136,6 +136,38 @@ query (Query editor), not on any portal overview page, and `DELETE /api/quotes/{
 Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user created at startup (email from Bicep, password from Key Vault), the
 "Allow Azure services" rule instead of a private endpoint, a person instead of an Entra group as admin.
 
+## Frontend on Azure (Static Web Apps + proxy Function)
+
+```
+Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes API
+```
+
+A browser can't hold a managed identity and the functions built into Static Web Apps don't support one, so a separate
+Function app (`src/QuotesProxy`, .NET 10, Flex Consumption) makes the call. Linking it needs the Standard plan.
+
+| Call | Token sent to the API |
+| ---- | --------------------- |
+| `GET /api/quotes`, `GET /api/quotes/{id}` | The Function's managed identity |
+| `POST /api/quotes` | The signed-in user's, from the `X-User-Token` header |
+| `POST /api/auth/login`, `refresh`, `logout` | None |
+
+- **Only these six calls are forwarded.** The proxy passes back the status, the body and `X-Total-Count`.
+- **The incoming `Authorization` header is never forwarded:** Static Web Apps replaces it with its own token.
+- **Errors:** 502 when the identity token can't be obtained or the API can't be reached, 504 on a timeout (30 s). A read never falls back to an anonymous call, because that would hide a broken identity.
+- **Direct calls to the Function are refused** (401): linking it turns on sign-in that accepts only the Static Web App.
+- **No stored secrets:** the Function uses its identity for the API, its storage and Application Insights. Settings are listed in [`configuration.md`](configuration.md#proxy-function-settings).
+
+Azure resources, all in `rg-quotes-web-dev`, created with the Azure CLI and not in `infra/`: `swa-quotes-web`,
+`func-quotes-proxy-sn01`, `stquotesproxysn01` and `id-github-deploy-web` (the identity GitHub Actions signs in with).
+
+`.github/workflows/deploy-web.yml` deploys the Function and the site after the tests pass. It reads the site's deployment
+token at run time and stores nothing. It needs three repository variables: `AZURE_CLIENT_ID` (of `id-github-deploy-web`),
+`AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+
+Limits: the API's reads are public, so they can still be called without the proxy; there is no custom domain.
+
+First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/day17/piece1-swa-deploy/verification.md).
+
 ## Endpoints
 
 | Method | Path                        | Auth      | Description                                              | Success                 | Errors   |
@@ -394,6 +426,7 @@ Serilog replaces the default logger (`builder.Services.AddSerilog(...)` in `Prog
 
 - **Structured:** templates such as `"Created quote {QuoteId} by {Author}"`, never `$"..."`, so `QuoteId` is a field you can query.
 - **Correlated:** `UseCorrelationId()` (`Extensions/LoggingExtensions.cs`) runs first in the pipeline. It pushes `CorrelationId` (the request's `TraceIdentifier`) into the log context and returns it as the `X-Correlation-ID` response header. Every line of a request carries it, including the `UseSerilogRequestLogging` summary line and errors from the exception handler.
+- **Calling app:** for a request with a valid Entra token, the summary line (`UseRequestLogging()`) also carries `CallerAppId`, the application (client) ID in the token's `azp` claim.
 - **Levels in config** (`"Serilog"` section):
 
 | Category | appsettings.json | Development |
@@ -516,7 +549,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token is sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -572,6 +605,8 @@ dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir M
 4. the job fails if overall line coverage is below 80%
 5. the job fails if line coverage of `QuotesApi.Auth.*` is below 80%
 
+`.github/workflows/deploy-web.yml` runs the frontend tests and build and the .NET unit tests, then deploys the site and the proxy Function. The proxy (`QuotesProxy`) is not in the coverage gates, which measure only `QuotesApi`.
+
 `.github/workflows/day1-orders-ci.yml` only runs when the Day 1 Orders exercise changes. Real numbers from the last local run: [`testing-strategy.md`](testing-strategy.md). To run the same thing locally (Docker running):
 
 ```
@@ -592,7 +627,7 @@ src/QuotesApi/
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
-├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header
+├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header; UseRequestLogging(): request line with CallerAppId
 ├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
 ├── Extensions/ResilienceExtensions.cs # AddResilientHttpClients(): "entra-oidc" client with total timeout, retry, breaker, attempt timeout
 ├── Extensions/ResilienceOptions.cs    # "Resilience" config section (retry, breaker, timeouts)
@@ -620,6 +655,11 @@ src/QuotesApi/
 ├── Endpoints/QuoteEndpoints.cs        # quote CRUD; GETs public, POST/DELETE use the policies
 ├── Endpoints/CollectionEndpoints.cs   # collections; owner from the token, every endpoint names a policy
 ├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, fallback + authorization policies
+src/QuotesProxy/
+├── Program.cs                         # startup: ManagedIdentityCredential, HttpClient, options checks
+├── ProxyFunctions.cs                  # the six HTTP triggers and the token each one uses
+├── QuotesApiForwarder.cs              # gets the token, calls the API, maps failures to 502/504
+└── QuotesApiOptions.cs                # "QuotesApi" config section (BaseUrl, ClientId)
 tests/
 ├── Shared/FakeClock.cs                # the one FakeClock (IClock, settable UtcNow), linked into Unit + Integration
 ├── Quotes.Tests.Domain/               # Collection and Quote rules: no database, no fixtures
@@ -628,6 +668,7 @@ tests/
 │   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
+│   ├── Proxy/                         # the proxy Function: allowed routes, which token is sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
 │   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, migrations test

@@ -40,7 +40,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseCorrelationId();   // first, so every log line carries the id
-app.UseSerilogRequestLogging();
+app.UseRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseAuthentication();

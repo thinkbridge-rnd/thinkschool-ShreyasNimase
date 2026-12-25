@@ -52,10 +52,27 @@ describe('authInterceptor', () => {
     expect(header('//example.com/api/quotes')).toBeNull();
   });
 
+  it('intercept_signedIn_sendsTheTokenInXUserTokenToQuotesCallsOnly', () => {
+    signIn();
+    const sent = (url: string) => {
+      client.get(url).subscribe();
+      const req = http.expectOne(url);
+      req.flush(null);
+      return req.request.headers.get('X-User-Token');
+    };
+
+    expect(sent('/api/quotes')).toBe('access-1');
+    expect(sent('/api/auth/logout')).toBeNull();
+    expect(sent('https://example.com/api/quotes')).toBeNull();
+    expect(sent('//example.com/api/quotes')).toBeNull();
+  });
+
   it('intercept_signedOut_addsNoHeader', () => {
     client.get('/api/quotes').subscribe();
 
-    expect(header('/api/quotes')).toBeNull();
+    const req = http.expectOne('/api/quotes');
+    req.flush(null);
+    expect(req.request.headers.keys()).toEqual([]);
   });
 
   it('intercept_twoRequestsGet401_refreshOnceAndRetryBoth', () => {
@@ -72,6 +89,10 @@ describe('authInterceptor', () => {
     expect(retries.map((r) => r.request.headers.get('Authorization'))).toEqual([
       'Bearer access-2',
       'Bearer access-2',
+    ]);
+    expect(retries.map((r) => r.request.headers.get('X-User-Token'))).toEqual([
+      'access-2',
+      'access-2',
     ]);
     retries.forEach((r) => r.flush(null));
   });

@@ -5,7 +5,10 @@ import { catchError, of, switchMap, throwError } from 'rxjs';
 import { Auth } from '../auth/auth';
 
 function withToken(req: HttpRequest<unknown>, token: string): HttpRequest<unknown> {
-  return req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
+  // Static Web Apps replaces Authorization, so the Function reads X-User-Token; local dev uses Authorization.
+  return req.clone({
+    setHeaders: { Authorization: `Bearer ${token}`, 'X-User-Token': token },
+  });
 }
 
 // Only our own /api/ calls get the token, never another origin.

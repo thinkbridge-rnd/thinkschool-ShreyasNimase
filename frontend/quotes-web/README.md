@@ -13,7 +13,7 @@ npm ci
 npm start      # http://localhost:4200
 ```
 
-`/api` is forwarded to `http://localhost:5011` by `proxy.conf.json`, which only applies to `npm start`. The API has no CORS setup, so a build served from another origin needs a backend change first.
+`/api` is forwarded to `http://localhost:5011` by `proxy.conf.json`, which only applies to `npm start`. The API has no CORS setup, so the browser must reach it on the same origin: through this proxy locally, and through the linked Function on Azure (see "On Azure").
 
 | Command | What |
 | --- | --- |
@@ -21,7 +21,15 @@ npm start      # http://localhost:4200
 | `npm run build` | Production build into `dist/` (ignored by git) |
 | `npm test -- --watch=false` | Vitest, once |
 
-CI does not run the frontend yet.
+`.github/workflows/deploy-web.yml` runs the tests and the build before each deploy. `ci.yml` does not run the frontend.
+
+## On Azure
+
+The app is hosted on Azure Static Web Apps. `/api` goes to the proxy Function in `src/QuotesProxy`, which calls the API. See [Frontend on Azure](../../docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
+
+- `public/staticwebapp.config.json` sends page routes such as `/quotes/1` to `index.html` and sets the security headers. `npm start` does not use it.
+- Its Content Security Policy allows one inline script by hash: the `onload` that Angular's build adds to the stylesheet link. If an Angular upgrade changes that line, the global styles stop loading until the hash is updated.
+- `public/robots.txt` lets search engines index the site.
 
 ## Lighthouse
 
@@ -68,6 +76,7 @@ Anyone can browse and search. **Add Your Quote** in the home page banner is show
 
 - The access and refresh tokens are kept in memory only, so reloading the page signs you out.
 - When the access token expires (15 minutes), the next request gets a 401, the app refreshes once and retries. Concurrent requests share one refresh, because each refresh token works only once.
+- Signed-in quote requests carry the token in `Authorization` and in `X-User-Token`. Static Web Apps replaces `Authorization`, so the Function reads `X-User-Token`; the API reads only `Authorization`.
 - **Logout** clears the tokens and revokes the refresh token on the API.
 
 ## What it does

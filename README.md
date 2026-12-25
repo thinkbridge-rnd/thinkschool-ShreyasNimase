@@ -12,7 +12,7 @@ from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a
   Claim-based and owner-only authorization policies, secure by default.
 - **Data:** EF Core on SQLite locally and SQL Server (Azure SQL) in Azure.
 - **Operations:** Serilog logs, OpenTelemetry traces, Application Insights, Polly resilience for the Entra metadata call, `GET /health`.
-- **Delivery:** container image built from the csproj (no Dockerfile), deployed to Azure Container Apps with `azd`.
+- **Delivery:** container image built from the csproj (no Dockerfile), deployed to Azure Container Apps with `azd`. The Angular app goes to Azure Static Web Apps, and a small proxy Function calls the API with a managed identity.
 
 ## Prerequisites
 
@@ -61,19 +61,20 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 | Project | What | Needs |
 | --- | --- | --- |
 | `Quotes.Tests.Domain` | `Quote` and `Collection` rules | nothing |
-| `Quotes.Tests.Unit` | validators, token services, resilience pipeline | nothing |
+| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the proxy Function | nothing |
 | `Quotes.Tests.Integration` | the real app over HTTP, on SQLite and on SQL Server 2022 | Docker for SQL Server |
 | `Quotes.Tests.E2E` | read-only smoke tests against a deployed API | `QUOTES_E2E_BASE_URL`, otherwise skipped |
 
 The honest breakdown (it is heavier on integration tests than a classic pyramid) is in [`docs/testing-strategy.md`](docs/testing-strategy.md).
 
-The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- --watch=false`). They use `HttpTestingController` and never call the real API. CI does not run them yet.
+The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- --watch=false`). They use `HttpTestingController` and never call the real API. `deploy-web.yml` runs them before each deploy; `ci.yml` does not.
 
 ## Folder map
 
 | Path | What |
 | --- | --- |
 | [`src/QuotesApi`](src/QuotesApi) | The API |
+| [`src/QuotesProxy`](src/QuotesProxy) | Azure Function between the Static Web App and the API; gets the managed-identity token |
 | [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (list, detail, add a quote, login) |
 | [`tests/`](tests) | Domain, unit, integration and E2E tests, plus `Shared/` test helpers |
 | [`infra/`](infra) | Bicep for Azure (used by `azd`) |
@@ -91,13 +92,16 @@ The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- 
 | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | On every push and on PRs to `main`: restore, build, test (everything except E2E) with TRX and coverage, upload both as artifacts. Fails on a red test, overall line coverage under 80%, or `QuotesApi.Auth` line coverage under 80% |
 | [`day1-orders-ci.yml`](.github/workflows/day1-orders-ci.yml) | The Day 1 Orders exercise tests, only when that folder changes |
+| [`deploy-web.yml`](.github/workflows/deploy-web.yml) | On pushes to `main` and `day17-piece1-static-web-apps`, never on PRs: frontend tests and build, .NET unit tests, then deploys the proxy Function and the site |
 
-There is **no automated deploy workflow yet**: deploying is manual with `azd` (below). A real `azd` deploy pipeline needs Azure
-credentials in GitHub and is planned for Week 2.
+`deploy-web.yml` signs in to Azure with OIDC, so GitHub stores no Azure password. The API is not part of it: deploying the API is
+manual with `azd` (below).
 
 ## Deploy
 
-The live app runs on Azure Container Apps. From the repo root, with `az login` and `azd` set up and the existing `quotes-api-dev` environment selected:
+### API
+
+The live API runs on Azure Container Apps. From the repo root, with `az login` and `azd` set up and the existing `quotes-api-dev` environment selected:
 
 ```powershell
 azd package     # builds the container image without touching Azure
@@ -106,6 +110,16 @@ azd deploy      # pushes a new image to the existing app
 
 `azd up` and `azd provision` create or change Azure resources; first-time setup (Key Vault secrets, the SQL database user) is in
 [`docs/quotes-api.md`](docs/quotes-api.md#deploy-to-azure-azd--azure-sql).
+
+### Frontend
+
+```
+Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes API
+```
+
+Pushing to `main` deploys the site and the Function. Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
+(checks: [`verification.md`](submissions/day17/piece1-swa-deploy/verification.md)).
+How it works, settings and limits: [`docs/quotes-api.md`](docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
 
 ## More
 
