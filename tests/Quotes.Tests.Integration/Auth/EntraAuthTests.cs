@@ -20,6 +20,7 @@ using Serilog;
 using Serilog.AspNetCore;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Extensions.Hosting;
 
 namespace Quotes.Tests.Integration.Auth;
 
@@ -35,8 +36,11 @@ public class EntraAuthTests
         {
             // The default is the static Log.Logger, which test hosts running in parallel overwrite.
             if (logSink is not null)
-                services.Configure<RequestLoggingOptions>(o =>
-                    o.Logger = new LoggerConfiguration().WriteTo.Sink(logSink).CreateLogger());
+            {
+                var logger = new LoggerConfiguration().WriteTo.Sink(logSink).CreateLogger();
+                services.Configure<RequestLoggingOptions>(o => o.Logger = logger);
+                services.AddSingleton(new DiagnosticContext(logger));
+            }
 
             services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
                 .PostConfigure<IOptions<EntraOptions>>((bearer, entra) =>
