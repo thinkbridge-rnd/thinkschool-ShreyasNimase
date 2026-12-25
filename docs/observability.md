@@ -30,6 +30,25 @@ Three kinds of signal, each good at a different question. They are tied together
   durations from the same pipeline (`UseAzureMonitor`), and the saved KQL query `EndpointLatency` (p50/p99 per endpoint, in
   `submissions/day5/piece5-app-insights-kql/`) is how latency is read today.
 
+## Which app called the API
+
+For a request with a valid Entra token, the request log line carries `CallerAppId`, the calling app's application (client) ID.
+For reads through the proxy it should be the Function identity's client ID, not its object (principal) ID.
+
+Read it in the Container App's console logs. When checked on 2026-12-25, the API's request lines were not in Application Insights.
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h) and ContainerAppName_s == "quotes-api"
+| where Log_s has "RequestLoggingMiddleware" and Log_s has "CallerAppId"
+| extend CallerAppId = extract(@"""CallerAppId"": ""([^""]+)""", 1, Log_s),
+         Request = extract(@"(HTTP \S+ \S+ responded \d+)", 1, Log_s)
+| project TimeGenerated, Request, CallerAppId
+| order by TimeGenerated desc
+```
+
+The proxy Function's own logs go to Application Insights: filter on `cloud_RoleName =~ "func-quotes-proxy-sn01"`.
+
 ## When to use which
 
 1. Alert fires or a user complains: start from **metrics** (what is slow or failing, since when).
