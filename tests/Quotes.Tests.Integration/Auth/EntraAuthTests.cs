@@ -16,6 +16,10 @@ using QuotesApi.Auth;
 using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
+using Serilog;
+using Serilog.AspNetCore;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace Quotes.Tests.Integration.Auth;
 
@@ -26,25 +30,34 @@ public class EntraAuthTests
     // Stands in for Entra's private key: CI has no network to fetch JWKS.
     private static readonly RsaSecurityKey _fakeEntraKey = new(RSA.Create(2048)) { KeyId = "test-entra-key" };
 
-    private static WebApplicationFactory<Program> CreateFactory() =>
+    private static WebApplicationFactory<Program> CreateFactory(ILogEventSink? logSink = null) =>
         TestAuth.CreateFactory(services =>
+        {
+            // The default is the static Log.Logger, which test hosts running in parallel overwrite.
+            if (logSink is not null)
+                services.Configure<RequestLoggingOptions>(o =>
+                    o.Logger = new LoggerConfiguration().WriteTo.Sink(logSink).CreateLogger());
+
             services.AddOptions<JwtBearerOptions>(AuthSchemes.Entra)
                 .PostConfigure<IOptions<EntraOptions>>((bearer, entra) =>
                 {
                     var config = new OpenIdConnectConfiguration { Issuer = entra.Value.Issuer };
                     config.SigningKeys.Add(_fakeEntraKey);
                     bearer.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(config);
-                }));
+                });
+        });
 
     private static EntraOptions Entra(WebApplicationFactory<Program> factory) =>
         factory.Services.GetRequiredService<IOptions<EntraOptions>>().Value;
 
     private static string MintEntraStyleToken(string issuer, string audience, SigningCredentials credentials,
-        string scp = Policies.ScopeWrite, bool includeOid = true, Guid? oid = null)
+        string scp = Policies.ScopeWrite, bool includeOid = true, Guid? oid = null, string? appId = null)
     {
         var claims = new List<Claim> { new("scp", scp) };
         if (includeOid)
             claims.Add(new Claim("oid", (oid ?? Guid.NewGuid()).ToString()));
+        if (appId is not null)
+            claims.Add(new Claim("azp", appId));
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -210,5 +223,81 @@ public class EntraAuthTests
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RequestLog_PublicReadWithEntraToken_RecordsTheCallingAppId()
+    {
+        // Arrange
+        var appId = Guid.NewGuid().ToString();
+        var logs = new CollectingSink();
+        await using var factory = CreateFactory(logs);
+        var entra = Entra(factory);
+        var token = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(_fakeEntraKey, SecurityAlgorithms.RsaSha256), appId: appId);
+
+        // Act
+        var response = await GetQuotes(factory, token);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var property = Assert.IsType<ScalarValue>((await logs.RequestLineAsync()).Properties["CallerAppId"]);
+        Assert.Equal(appId, property.Value);
+    }
+
+    [Fact]
+    public async Task RequestLog_PublicReadWithoutToken_HasNoCallingAppId()
+    {
+        // Arrange
+        var logs = new CollectingSink();
+        await using var factory = CreateFactory(logs);
+
+        // Act
+        var response = await GetQuotes(factory, token: null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await logs.RequestLineAsync()).Properties.ContainsKey("CallerAppId"));
+    }
+
+    [Fact]
+    public async Task RequestLog_PublicReadWithForgedToken_HasNoCallingAppId()
+    {
+        // Arrange
+        var logs = new CollectingSink();
+        await using var factory = CreateFactory(logs);
+        var entra = Entra(factory);
+        var localKey = new SymmetricSecurityKey(Convert.FromBase64String(TestAuth.Key));
+        var forged = MintEntraStyleToken(entra.Issuer, entra.ClientId,
+            new SigningCredentials(localKey, SecurityAlgorithms.HmacSha256), appId: Guid.NewGuid().ToString());
+
+        // Act
+        var response = await GetQuotes(factory, forged);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await logs.RequestLineAsync()).Properties.ContainsKey("CallerAppId"));
+    }
+
+    private static async Task<HttpResponseMessage> GetQuotes(WebApplicationFactory<Program> factory, string? token)
+    {
+        var client = factory.CreateClient();
+        if (token is not null)
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await client.GetAsync("/api/quotes");
+    }
+
+    private sealed class CollectingSink : ILogEventSink
+    {
+        private readonly TaskCompletionSource<LogEvent> _requestLine = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Emit(LogEvent logEvent)
+        {
+            if (logEvent.Properties.ContainsKey("RequestPath") && logEvent.Properties.ContainsKey("Elapsed"))
+                _requestLine.TrySetResult(logEvent);
+        }
+
+        // The line is written after the response is sent, so the test has to wait for it.
+        public Task<LogEvent> RequestLineAsync() => _requestLine.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 }

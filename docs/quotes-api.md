@@ -394,6 +394,7 @@ Serilog replaces the default logger (`builder.Services.AddSerilog(...)` in `Prog
 
 - **Structured:** templates such as `"Created quote {QuoteId} by {Author}"`, never `$"..."`, so `QuoteId` is a field you can query.
 - **Correlated:** `UseCorrelationId()` (`Extensions/LoggingExtensions.cs`) runs first in the pipeline. It pushes `CorrelationId` (the request's `TraceIdentifier`) into the log context and returns it as the `X-Correlation-ID` response header. Every line of a request carries it, including the `UseSerilogRequestLogging` summary line and errors from the exception handler.
+- **Calling app:** for a request with a valid Entra token, the summary line (`UseRequestLogging()`) also carries `CallerAppId`, the application (client) ID in the token's `azp` claim.
 - **Levels in config** (`"Serilog"` section):
 
 | Category | appsettings.json | Development |
