@@ -143,7 +143,7 @@ Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user cre
 | POST   | `/api/auth/login`           | -         | Log in. Body: `{"email": "...", "password": "..."}`      | 200 + tokens            | 400, 401 |
 | POST   | `/api/auth/refresh`         | -         | New token pair. Body: `{"refresh_token": "..."}`         | 200 + tokens            | 400, 401 |
 | POST   | `/api/auth/logout`          | -         | Revoke a refresh token. Body: `{"refresh_token": "..."}` | 204                     | 400      |
-| GET    | `/api/quotes?page=N&size=N` | -         | List quotes (defaults: page 1, size 10, max 100)         | 200                     | 400      |
+| GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
 | DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete)                 | 204                     | 401, 403, 404 |
@@ -156,9 +156,14 @@ Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user cre
 Validation rules: `author` and `text` are required; author max 200 characters,
 text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 or more, and `size` must be between 1 and 100.
 Errors use the standard `ProblemDetails` / `ValidationProblemDetails` format. Bad input returns a 400
-`ValidationProblemDetails` with an `errors` entry named after the field: `author`, `text`, `page`, `size`,
+`ValidationProblemDetails` with an `errors` entry named after the field: `author`, `text`, `search`, `page`, `size`,
 or `name` (a collection name must be 3 to 80 characters). Other broken business rules, such as adding a quote
 that is already in the collection, return a plain 400 `ProblemDetails`.
+
+Search: `search` is optional and matches any part of `author` or `text`; `%`, `_` and `[` are ordinary
+characters. It is trimmed, a blank value means no filter, and more than 100 characters is a 400. SQLite
+ignores case for ASCII letters only; SQL Server follows the column collation. The `X-Total-Count` response
+header is the number of matching quotes across all pages, without soft-deleted ones.
 
 ### Authentication
 

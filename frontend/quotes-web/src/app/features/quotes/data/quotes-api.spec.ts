@@ -17,7 +17,26 @@ describe('QuotesApi', () => {
     const req = http.expectOne((r) => r.url === '/api/quotes');
     expect(req.request.params.get('page')).toBe('1');
     expect(req.request.params.get('size')).toBe('20');
+    expect(req.request.params.has('search')).toBe(false);
     req.flush([]);
+    http.verify();
+  });
+
+  it('getPage_withSearch_sendsTheTermAndReadsTheTotalHeader', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(QuotesApi);
+    const http = TestBed.inject(HttpTestingController);
+    let total = 0;
+
+    api.getPage(1, 20, 'a+b & c').subscribe((page) => (total = page.total));
+
+    const req = http.expectOne((r) => r.url === '/api/quotes');
+    expect(req.request.params.get('search')).toBe('a+b & c');
+    expect(req.request.urlWithParams).toContain('search=a%2Bb%20%26%20c');
+    req.flush([], { headers: { 'X-Total-Count': '57' } });
+    expect(total).toBe(57);
     http.verify();
   });
 

@@ -42,6 +42,26 @@
   </div>
 
   <div class="quotes__main">
+    <div class="quotes__search">
+      <label for="quote-search">Search by author or text</label>
+      <div class="quotes__search-row">
+        <!-- maxlength matches the API's search limit. -->
+        <input
+          id="quote-search"
+          type="search"
+          autocomplete="off"
+          maxlength="100"
+          [value]="store.query()"
+          (input)="onSearch($event)"
+        />
+        @if (store.query() !== '') {
+          <button type="button" (click)="clearSearch()">Clear search</button>
+        }
+      </div>
+    </div>
+
+    <p role="status" class="quotes__result-status">{{ resultText() }}</p>
+
     @switch (store.status()) {
       @case ('loading') {
         <p role="status" class="quotes__loading">Loading quotes…</p>
@@ -53,39 +73,16 @@
         </div>
       }
       @case ('success') {
-        <div class="quotes__search">
-          <label for="quote-search">Search by author or text</label>
-          <div class="quotes__search-row">
-            <input
-              id="quote-search"
-              type="search"
-              autocomplete="off"
-              [value]="store.query()"
-              (input)="onSearch($event)"
-            />
-            @if (store.query() !== '') {
-              <button type="button" (click)="clearSearch()">Clear search</button>
-            }
-          </div>
-        </div>
-
-        <p role="status">
-          Showing {{ store.visibleQuotes().length }} of {{ store.quotes().length }}
-          {{ store.hasMore() ? 'loaded quotes' : 'quotes' }}
-        </p>
-
-        @if (store.hasMore() && store.query().trim() !== '') {
-          <p class="quotes__hint">Searching loaded quotes only. Load more to search further.</p>
-        }
-
         <div #scroller class="quotes__scroll" (scroll)="onScroll($event)">
           @if (store.quotes().length === 0) {
-            <p class="quotes__empty">There are no quotes yet.</p>
-          } @else if (store.visibleQuotes().length === 0) {
-            <p class="quotes__empty">No quotes match "{{ store.query() }}".</p>
+            @if (store.term() === '') {
+              <p class="quotes__empty">There are no quotes yet.</p>
+            } @else {
+              <p class="quotes__empty">No quotes match "{{ store.term() }}".</p>
+            }
           } @else {
             <ul class="quotes__list">
-              @for (quote of store.visibleQuotes(); track quote.id) {
+              @for (quote of store.quotes(); track quote.id) {
                 <li>
                   <a
                     class="quotes__item"

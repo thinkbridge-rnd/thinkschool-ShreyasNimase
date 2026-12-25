@@ -29,7 +29,7 @@ The two `GET` calls are anonymous. `POST` needs a signed-in user (see "Adding a 
 
 | Call | Used for | Notes |
 | --- | --- | --- |
-| `GET /api/quotes?page=1&size=20` | The list | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, newest first. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The API gives no total count. |
+| `GET /api/quotes?page=1&size=20&search=love` | The list and search | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, newest first. `search` is left out when empty, and is at most 100 characters. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The `X-Total-Count` header is the number of matches. |
 | `GET /api/quotes/{id}` | The detail | One `{ id, author, text, createdAtUtc }`. A missing or soft-deleted quote is a 404 with a `ProblemDetails` body (401 and 403 too). |
 | `POST /api/auth/login`, `refresh`, `logout` | Sign in and out | Login takes `{ email, password }`; login and refresh return `{ access_token, refresh_token, expires_in }`. |
 | `POST /api/quotes` | The form | Body `{ author, text }`, each 1 to 200 and 1 to 1000 characters after trimming. 201 with the saved quote. 400 has `errors.author` or `errors.text` (first failing field only). 401 without a valid token, 403 without `quotes.write`. |
@@ -65,7 +65,7 @@ Anyone can browse and search. **Add a quote** opens `/quotes/new`: a signed-out 
 - **List:** loads page 1 (20 quotes). **Load more** fetches the next page and appends it. A page shorter than 20 ends the list, and ids already loaded are skipped. Refresh goes back to page 1.
 - **List state is kept:** the quotes, the Load more pages, the search text and the scroll position live in `QuotesStore`, which is app-wide, so they survive opening a quote and coming back. Coming back sends no request, unless Refresh was pressed or a quote was saved. Saving marks the list stale, and it reloads page 1 the next time it opens. If the first load failed, coming back retries it. Only the store changes this state: components read it through read-only signals.
 - **Create:** a typed reactive form on `/quotes/new` (focus starts on the page heading) with the same limits as the API. Errors show after a field is left or on submit, focus moves to the first invalid field, a second submit is ignored while saving, and on success you are taken back to the list (the form is replaced in history, so Back does not reopen it). The list reloads page 1, shows "Quote N added successfully" once with a Dismiss button, and moves focus to the "Quotes" heading. If saving fails you stay on the form with your text kept. Server error text is never shown.
-- **Search:** filters the quotes that are already loaded, by author or text. It does not search the database, and the page says so while more pages exist.
+- **Search:** asks the API for matches by author or text across all quotes, 300 ms after you stop typing. A new term cancels the running request and starts again at page 1; Load more, Refresh and Try again keep the term. The current results stay on screen while searching, and the status line shows the number of matches.
 - **Detail page:** each quote in the list is a link to `/quotes/<id>`. The page shows text, author, id and created date, has its own tab title ("Quote by <author>"), a "Back to quotes" link, and moves focus to its heading when it opens.
 - **Quote id in the URL:** the id is checked before any request. Only a whole number from 1 to 2147483647 is accepted; "abc", "0", "-1" and "1.5" show a friendly message and send nothing.
 - **While loading:** the detail shows the text and author already in the list store, so there is something to animate into. A 404 or an error replaces it.
@@ -110,8 +110,7 @@ Vitest through `ng test`. They use `HttpTestingController`, so they never call t
 - A new quote is listed first (newest first). If a quote is added between two "Load more" clicks, the last quote of the previous page can come back at the start of the next page; the list skips repeated ids.
 - Leaving `/quotes/new` discards a half-written quote.
 - The list store never expires: a quote deleted elsewhere stays in the list until Refresh.
-- Search covers loaded quotes only. A real search needs a query parameter on the API.
-- The list shows no total, because the API returns a bare array.
+- The search term is not in the URL, so a reload or a shared link does not keep it.
 - Offset paging can repeat or skip a quote if data changes between pages. Repeats are skipped, skips are not detected.
 - A quote id above 2147483647 is rejected as invalid, to match the API's `int`. If ids ever become GUIDs, every link breaks.
 - No contract tests check the app against the real API.

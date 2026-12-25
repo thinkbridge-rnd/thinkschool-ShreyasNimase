@@ -45,41 +45,89 @@ describe('QuotesStore', () => {
 
   afterEach(() => http.verify());
 
-  describe('visibleQuotes', () => {
-    it('visibleQuotes_queryEmpty_returnsAllQuotes', () => {
-      setup();
-      store.ensureLoaded();
-      pageRequest(1).flush(quotes);
+  describe('search', () => {
+    function searchRequest(term: string, page = 1) {
+      return http.expectOne(
+        (r) => r.params.get('search') === term && r.params.get('page') === String(page),
+      );
+    }
 
-      expect(store.visibleQuotes()).toHaveLength(3);
+    function loaded(): void {
+      setup();
+      vi.useFakeTimers();
+      store.ensureLoaded();
+      pageRequest(1).flush(makeQuotes(1, 20), { headers: { 'X-Total-Count': '45' } });
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it('setQuery_typing_searchesOnceAfterThePauseWithTheTrimmedTerm', () => {
+      loaded();
+
+      store.setQuery('tur');
+      vi.advanceTimersByTime(299);
+      store.setQuery(' turing ');
+      vi.advanceTimersByTime(299);
+      http.expectNone((r) => r.url === '/api/quotes');
+      expect(store.searching()).toBe(true);
+
+      vi.advanceTimersByTime(1);
+      searchRequest('turing').flush([quotes[1]], { headers: { 'X-Total-Count': '1' } });
+
+      expect(store.quotes()).toEqual([quotes[1]]);
+      expect(store.total()).toBe(1);
+      expect(store.term()).toBe('turing');
+      expect(store.searching()).toBe(false);
     });
 
-    it('visibleQuotes_queryChanges_filtersByAuthorOrTextIgnoringCase', () => {
-      setup();
-      store.ensureLoaded();
-      pageRequest(1).flush(quotes);
+    it('setQuery_whileASearchIsRunning_cancelsTheOlderRequest', () => {
+      loaded();
+      store.setQuery('ada');
+      vi.advanceTimersByTime(300);
+      const older = searchRequest('ada');
 
-      store.setQuery('TURING');
-      expect(store.visibleQuotes().map((q) => q.id)).toEqual([2]);
-
-      store.setQuery('a ship');
-      expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
-
-      store.setQuery('nothing matches this');
-      expect(store.visibleQuotes()).toEqual([]);
-
-      store.setQuery('  ');
-      expect(store.visibleQuotes()).toHaveLength(3);
-    });
-
-    it('visibleQuotes_quotesChange_recomputes', () => {
-      setup();
       store.setQuery('grace');
-      expect(store.visibleQuotes()).toEqual([]);
 
+      expect(older.cancelled).toBe(true);
+      vi.advanceTimersByTime(300);
+      searchRequest('grace').flush([quotes[2]]);
+      expect(store.quotes()).toEqual([quotes[2]]);
+    });
+
+    it('loadMore_afterASearch_keepsTheTermOfTheList', () => {
+      loaded();
+      store.setQuery('Text');
+      vi.advanceTimersByTime(300);
+      searchRequest('Text').flush(makeQuotes(1, 20), { headers: { 'X-Total-Count': '23' } });
+
+      store.loadMore();
+      searchRequest('Text', 2).flush(makeQuotes(21, 3), { headers: { 'X-Total-Count': '23' } });
+
+      expect(store.quotes()).toHaveLength(23);
+      expect(store.total()).toBe(23);
+    });
+
+    it('loadMore_searchWaiting_makesNoRequest', () => {
+      loaded();
+      store.setQuery('Text');
+
+      store.loadMore();
+
+      http.expectNone((r) => r.url === '/api/quotes');
+      vi.advanceTimersByTime(300);
+      searchRequest('Text');
+    });
+
+    it('invalidate_withATerm_reloadKeepsTheTerm', () => {
+      loaded();
+      store.setQuery('ada');
+      vi.advanceTimersByTime(300);
+      searchRequest('ada').flush([quotes[0]]);
+
+      store.invalidate();
       store.ensureLoaded();
-      pageRequest(1).flush(quotes);
-      expect(store.visibleQuotes().map((q) => q.id)).toEqual([3]);
+
+      searchRequest('ada');
     });
 
     it('clearQuery_afterSetQuery_emptiesTheQuery', () => {

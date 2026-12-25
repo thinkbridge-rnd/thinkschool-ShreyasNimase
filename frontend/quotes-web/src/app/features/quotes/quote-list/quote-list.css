@@ -192,7 +192,6 @@ button:focus-visible {
   border-radius: var(--radius);
 }
 
-.quotes__hint,
 .quotes__more-status {
   margin: 0.5rem 0;
   color: var(--color-muted);

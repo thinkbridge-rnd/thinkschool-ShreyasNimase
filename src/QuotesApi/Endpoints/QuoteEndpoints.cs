@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using QuotesApi.Auth;
 using QuotesApi.Dtos;
@@ -13,14 +14,18 @@ public static class QuoteEndpoints
     {
         var group = app.MapGroup("/api/quotes");
 
-        group.MapGet("/", async (IQuoteRepository repo, CancellationToken ct, int page = 1, int size = 10) =>
+        group.MapGet("/", async (IQuoteRepository repo, HttpResponse response, CancellationToken ct,
+            string? search = null, int page = 1, int size = 10) =>
         {
+            search = search?.Trim();
             var errors = new Dictionary<string, string[]>();
             if (page < 1) errors["page"] = ["page must be 1 or greater."];
             if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
+            if (search?.Length > 100) errors["search"] = ["search must be 100 characters or fewer."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-            var quotes = await repo.GetPageAsync(page, size, ct);
+            var (quotes, total) = await repo.GetPageAsync(search, page, size, ct);
+            response.Headers["X-Total-Count"] = total.ToString(CultureInfo.InvariantCulture);
             return Results.Ok(quotes.Select(QuoteResponse.From));
         }).AllowAnonymous();
 

@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
 import { toAppError } from '../../../core/errors/app-error';
@@ -8,6 +8,7 @@ import { QuotesApi } from './quotes-api';
 export type LoadStatus = 'idle' | 'loading' | 'error' | 'success';
 
 const PAGE_SIZE = 20;
+const SEARCH_DELAY_MS = 300;
 
 @Injectable({ providedIn: 'root' })
 export class QuotesStore {
@@ -15,12 +16,16 @@ export class QuotesStore {
 
   private request?: Subscription;
   private moreRequest?: Subscription;
+  private searchTimer?: ReturnType<typeof setTimeout>;
   private page = 1;
   private scrollTop = 0;
   private notice = '';
 
   private readonly _quotes = signal<Quote[]>([]);
   private readonly _query = signal('');
+  private readonly _term = signal('');
+  private readonly _total = signal(0);
+  private readonly _searching = signal(false);
   private readonly _status = signal<LoadStatus>('idle');
   private readonly _loadError = signal('');
   private readonly _hasMore = signal(false);
@@ -37,15 +42,14 @@ export class QuotesStore {
   readonly moreError = this._moreError.asReadonly();
   readonly lastOpenedId = this._lastOpenedId.asReadonly();
 
-  readonly visibleQuotes = computed(() => {
-    const term = this._query().trim().toLowerCase();
-    if (term === '') {
-      return this._quotes();
-    }
-    return this._quotes().filter(
-      (q) => q.author.toLowerCase().includes(term) || q.text.toLowerCase().includes(term),
-    );
-  });
+  /** The search term of the list on screen; `query` may still be ahead of it. */
+  readonly term = this._term.asReadonly();
+  readonly total = this._total.asReadonly();
+  readonly searching = this._searching.asReadonly();
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
+  }
 
   ensureLoaded(): void {
     if (this._status() === 'loading' || this._status() === 'success') {
@@ -57,33 +61,28 @@ export class QuotesStore {
   load(): void {
     this.cancelRequests();
     this._status.set('loading');
-    this.request = this.api.getPage(1, PAGE_SIZE).subscribe({
-      next: (quotes) => {
-        this.page = 1;
-        this._hasMore.set(quotes.length === PAGE_SIZE);
-        this._quotes.set(quotes);
-        this._status.set('success');
-      },
-      error: (error: unknown) => {
-        this._loadError.set(toAppError(error).message);
-        this._status.set('error');
-      },
-    });
+    this.fetchFirstPage();
   }
 
   loadMore(): void {
-    if (this._status() !== 'success' || this._loadingMore() || !this._hasMore()) {
+    if (
+      this._status() !== 'success' ||
+      this._searching() ||
+      this._loadingMore() ||
+      !this._hasMore()
+    ) {
       return;
     }
     const nextPage = this.page + 1;
     this._loadingMore.set(true);
     this._moreError.set('');
-    this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE).subscribe({
-      next: (quotes) => {
+    this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE, this._term()).subscribe({
+      next: ({ items: quotes, total }) => {
         this.page = nextPage;
         this._hasMore.set(quotes.length === PAGE_SIZE);
         const known = new Set(this._quotes().map((q) => q.id));
         this._quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
+        this._total.set(Math.max(total, this._quotes().length));
         this._loadingMore.set(false);
       },
       error: (error: unknown) => {
@@ -99,11 +98,21 @@ export class QuotesStore {
   }
 
   setQuery(value: string): void {
+    const changed = value.trim() !== this._query().trim();
     this._query.set(value);
+    if (!changed) {
+      return;
+    }
+    this.cancelRequests();
+    if (this._status() === 'idle') {
+      return;
+    }
+    this._searching.set(true);
+    this.searchTimer = setTimeout(() => this.fetchFirstPage(), SEARCH_DELAY_MS);
   }
 
   clearQuery(): void {
-    this._query.set('');
+    this.setQuery('');
   }
 
   markOpened(id: number): void {
@@ -132,7 +141,32 @@ export class QuotesStore {
     return text;
   }
 
+  private fetchFirstPage(): void {
+    const term = this._query().trim();
+    this.request = this.api.getPage(1, PAGE_SIZE, term).subscribe({
+      next: ({ items, total }) => {
+        if (term !== this._term()) {
+          this.scrollTop = 0;
+        }
+        this.page = 1;
+        this._term.set(term);
+        this._total.set(total);
+        this._hasMore.set(items.length === PAGE_SIZE);
+        this._quotes.set(items);
+        this._searching.set(false);
+        this._status.set('success');
+      },
+      error: (error: unknown) => {
+        this._loadError.set(toAppError(error).message);
+        this._searching.set(false);
+        this._status.set('error');
+      },
+    });
+  }
+
   private cancelRequests(): void {
+    clearTimeout(this.searchTimer);
+    this._searching.set(false);
     this.request?.unsubscribe();
     this.moreRequest?.unsubscribe();
     this._loadingMore.set(false);
