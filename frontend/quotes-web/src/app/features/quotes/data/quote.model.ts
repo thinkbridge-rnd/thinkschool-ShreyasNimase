@@ -9,3 +9,8 @@ export interface Quote {
   text: string;
   createdAtUtc: string;
 }
+
+export interface QuotePage {
+  items: Quote[];
+  total: number;
+}

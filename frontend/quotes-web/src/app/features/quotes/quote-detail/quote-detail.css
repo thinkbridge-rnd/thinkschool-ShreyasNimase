@@ -14,7 +14,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0;
-  color: var(--color-accent-hover); /* about 6.5:1 on the paper background */
+  color: var(--color-accent-hover);
   font-weight: 600;
 }
 
@@ -63,7 +63,6 @@ h1:focus-visible {
   white-space: nowrap;
 }
 
-/* Pull-quote look: deep terracotta text with an accent bar on the left. */
 .detail__text {
   margin: 0;
   padding-left: 1rem;

@@ -3,6 +3,7 @@
     <a class="login__back" routerLink="/">← Back to quotes</a>
     <h1 id="login-heading">Log in</h1>
     <p class="login__subtitle">Sign in to add, edit, and organize your quotes.</p>
+    <p role="status" class="login__prompt">{{ prompt() }}</p>
 
     <form [formGroup]="form" (ngSubmit)="submit()">
       <label for="login-email">Email</label>
@@ -18,7 +19,7 @@
         [attr.aria-describedby]="showError('email') ? 'login-email-error' : null"
       />
       @if (showError('email')) {
-        <p id="login-email-error" class="login__field-error">Error: Email is required.</p>
+        <p id="login-email-error" class="login__field-error">Email is required.</p>
       }
 
       <label for="login-password">Password</label>
@@ -45,7 +46,7 @@
         </button>
       </div>
       @if (showError('password')) {
-        <p id="login-password-error" class="login__field-error">Error: Password is required.</p>
+        <p id="login-password-error" class="login__field-error">Password is required.</p>
       }
 
       @if (errorMessage()) {

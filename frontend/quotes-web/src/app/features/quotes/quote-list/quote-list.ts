@@ -12,28 +12,41 @@ import {
 import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 
-import { Auth } from '../../../core/auth/auth';
+import { AppHeader } from '../../../shared/ui/app-header/app-header';
+import { Toast } from '../../../shared/ui/toast/toast';
+import { addedAgo } from '../data/added-ago';
 import { QuotesStore } from '../data/quotes-store';
+import { QuoteHero } from '../quote-hero/quote-hero';
 
 @Component({
   selector: 'app-quote-list',
-  imports: [RouterLink],
+  imports: [AppHeader, QuoteHero, RouterLink, Toast],
   templateUrl: './quote-list.html',
-  styleUrls: ['./quote-list.css', './quote-list-header.css'],
+  styleUrls: ['./quote-list.css', './quote-card.css'],
+  host: { '(window:scroll)': 'onScroll()' },
 })
 export class QuoteList {
   private readonly titleService = inject(Title);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
-  protected readonly auth = inject(Auth);
   protected readonly store = inject(QuotesStore);
 
-  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
-  readonly userName = computed(() => this.auth.email().split('@')[0]);
-  readonly loggedOut = signal(false);
   readonly notice = signal('');
+  readonly resultText = computed(() => {
+    if (this.store.searching()) {
+      return 'Searching…';
+    }
+    if (this.store.status() !== 'success') {
+      return '';
+    }
+    const term = this.store.term();
+    const total = this.store.total();
+    if (term === '') {
+      return `Showing ${this.store.quotes().length} of ${total} quotes`;
+    }
+    return `${total} ${total === 1 ? 'quote matches' : 'quotes match'} "${term}"`;
+  });
 
   constructor() {
     const notice = this.store.takeNotice();
@@ -46,30 +59,25 @@ export class QuoteList {
     }
 
     effect(() => {
-      const count = this.store.visibleQuotes().length;
+      const count = this.store.total();
       this.titleService.setTitle(
         this.store.status() === 'success' ? `Quotes (${count})` : 'Quotes',
       );
     });
 
     effect(() => {
-      const element = this.scroller()?.nativeElement;
-      if (!element) {
+      if (this.store.status() !== 'success') {
         return;
       }
       const top = this.store.takeScroll();
       if (top > 0) {
-        afterNextRender(() => (element.scrollTop = top), { injector: this.injector });
+        afterNextRender(() => (document.documentElement.scrollTop = top), {
+          injector: this.injector,
+        });
       }
     });
 
     this.store.ensureLoaded();
-  }
-
-  logOut(): void {
-    this.auth.signOut();
-    this.loggedOut.set(true);
-    this.focus('.quotes__login');
   }
 
   open(event: Event, id: number): void {
@@ -82,15 +90,12 @@ export class QuoteList {
     return this.store.lastOpenedId() === id ? `quote-${id}` : null;
   }
 
-  onScroll(event: Event): void {
-    this.store.saveScroll((event.target as HTMLElement).scrollTop);
+  onScroll(): void {
+    this.store.saveScroll(window.scrollY);
   }
 
-  private focus(selector: string): void {
-    afterNextRender(
-      () => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(),
-      { injector: this.injector },
-    );
+  addedAgo(createdAtUtc: string): string {
+    return addedAgo(createdAtUtc, new Date());
   }
 
   onSearch(event: Event): void {

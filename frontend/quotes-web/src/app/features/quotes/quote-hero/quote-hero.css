@@ -1,0 +1,92 @@
+:host {
+  box-sizing: border-box;
+  display: block;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 1.5rem 1rem 0.5rem;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 2rem 1.25rem;
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--color-accent-hover), var(--color-brand));
+  color: var(--color-on-accent);
+}
+
+.hero__content {
+  max-width: 40rem;
+}
+
+.hero__badge {
+  display: inline-block;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-quote);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+h1 {
+  margin: 1rem 0 0.75rem;
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+  line-height: 1.15;
+}
+
+.hero__subtitle {
+  margin: 0 0 1.5rem;
+  font-size: 1.125rem;
+}
+
+.hero__add {
+  display: inline-block;
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-brand);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.hero__add:hover {
+  background: var(--color-selected);
+}
+
+.hero__add:focus-visible {
+  outline: 3px solid var(--color-on-accent);
+  outline-offset: 3px;
+}
+
+.hero__art {
+  flex: none;
+  fill: var(--color-on-accent);
+}
+
+.hero__bubble-back {
+  opacity: 0.25;
+}
+
+.hero__marks {
+  fill: var(--color-accent);
+}
+
+.hero__spark {
+  opacity: 0.8;
+}
+
+@media (min-width: 48rem) {
+  .hero {
+    padding: 3rem;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .hero__art {
+    display: none;
+  }
+}

@@ -1,6 +1,7 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
@@ -13,7 +14,11 @@ describe('QuoteForm', () => {
 
   async function setup(): Promise<void> {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(QuoteForm);
@@ -72,6 +77,49 @@ describe('QuoteForm', () => {
     expectValid(author());
     expectValid(text());
     expect(el('.quote-form [role="alert"]')).toBeNull();
+  });
+
+  it('render_initial_showsPlaceholdersAHiddenHeadingAndACancelLinkHome', async () => {
+    await setup();
+
+    expect(author().placeholder).toBe('e.g., Albert Einstein');
+    expect(text().placeholder).toBe('Type the quote text here...');
+    const heading = el('#quote-form-heading');
+    expect(heading.textContent?.trim()).toBe('New quote');
+    expect(heading.classList).toContain('visually-hidden');
+    const cancel = el<HTMLAnchorElement>('.quote-form a.cancel');
+    expect(cancel.textContent?.trim()).toBe('Cancel');
+    expect(cancel.getAttribute('href')).toBe('/');
+  });
+
+  it.each([
+    ['#quote-author-count', '0 / 200'],
+    ['#quote-text-count', '0 / 1000'],
+  ])('counter_%s_showsTheShortTextAndKeepsCharactersForScreenReaders', async (id, shown) => {
+    await setup();
+
+    const count = el(id);
+    const hidden = count.querySelector('.visually-hidden');
+    expect(hidden?.textContent?.trim()).toBe('characters');
+    expect(count.textContent?.replace(hidden?.textContent ?? '', '').trim()).toBe(shown);
+    expect(count.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${shown} characters`);
+  });
+
+  it('submitButton_idleAndSaving_hidesThePlusFromScreenReadersAndDropsItWhileSaving', async () => {
+    await setup();
+    const plus = button().querySelector('[aria-hidden="true"]');
+    const idleName = button().textContent?.replace(plus?.textContent ?? '', '').trim();
+
+    await submitValid();
+    const savingText = button().textContent?.trim();
+    const savingPlus = button().querySelector('[aria-hidden="true"]');
+    http.expectOne('/api/quotes').flush({ id: 1, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' });
+    await fixture.whenStable();
+
+    expect(plus?.textContent?.trim()).toBe('+');
+    expect(idleName).toBe('Add quote');
+    expect(savingText).toBe('Saving…');
+    expect(savingPlus).toBeNull();
   });
 
   it('blur_emptyField_showsItsErrorOnly', async () => {
@@ -159,7 +207,7 @@ describe('QuoteForm', () => {
     expect(live()).toBe('Author is over the 200 character limit.');
   });
 
-  it('submit_valid_postsResetsAnnouncesFocusesAndEmitsTheSavedQuote', async () => {
+  it('submit_valid_postsResetsAndEmitsTheSavedQuote', async () => {
     await setup();
     const saved: Quote = { id: 7, author: 'Ada', text: 'Hello', createdAtUtc: '2026-01-01T00:00:00Z' };
     const emitted: Quote[] = [];
@@ -175,8 +223,7 @@ describe('QuoteForm', () => {
     expect(text().value).toBe('');
     expectValid(author());
     expectValid(text());
-    expect(el('.quote-status').textContent).toContain('Quote 7 added successfully');
-    expect(document.activeElement).toBe(author());
+    expect(el('.quote-status').textContent?.trim()).toBe('');
     expect(createdCount).toBe(1);
     expect(emitted).toEqual([saved]);
   });

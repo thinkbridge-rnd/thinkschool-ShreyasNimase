@@ -36,15 +36,15 @@ describe('authGuard', () => {
       .expectOne('/api/auth/login')
       .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
 
-    expect(runGuard('/quotes/1')).toBe(true);
+    expect(runGuard('/quotes/new')).toBe(true);
   });
 
   it('authGuard_signedOut_redirectsToLoginWithReturnUrl', () => {
-    const result = runGuard('/quotes/1');
+    const result = runGuard('/quotes/new');
 
     expect(result).toBeInstanceOf(UrlTree);
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe(
-      '/login?returnUrl=%2Fquotes%2F1',
+      '/login?returnUrl=%2Fquotes%2Fnew',
     );
   });
 });

@@ -126,6 +126,38 @@ public sealed class QuotesContractTests
         await AssertValidationProblemAsync(response, key);
     }
 
+    [Fact]
+    public async Task GetQuotes_SearchTooLong_Returns400KeyedBySearch()
+    {
+        // Arrange
+        await using var factory = new SqliteQuotesApiFactory();
+        var client = factory.CreateClient();
+
+        // Act
+        var response = await client.GetAsync($"/api/quotes?search={new string('a', 101)}");
+
+        // Assert
+        await AssertValidationProblemAsync(response, "search");
+    }
+
+    [Fact]
+    public async Task GetQuotes_AnyRequest_ReturnsTotalCountHeader()
+    {
+        // Arrange
+        await using var factory = new SqliteQuotesApiFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
+        await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Again"));
+
+        // Act
+        var response = await client.GetAsync("/api/quotes?page=1&size=1");
+
+        // Assert
+        response.Headers.TryGetValues("X-Total-Count", out var values).Should().BeTrue();
+        values!.Single().Should().Be("2");
+    }
+
     [Theory]
     [InlineData("", "Hello", "author")]
     [InlineData("Ada", "", "text")]

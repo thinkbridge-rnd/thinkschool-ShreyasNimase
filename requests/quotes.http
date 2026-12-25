@@ -6,6 +6,9 @@
 ### List quotes (public), page 1, 10 per page
 GET {{host}}/api/quotes?page=1&size=10
 
+### Search author or text (public). X-Total-Count is the number of matches.
+GET {{host}}/api/quotes?search=grace&page=1&size=10
+
 ### Bad paging: 400 ValidationProblemDetails
 GET {{host}}/api/quotes?page=0&size=1000
 

@@ -1,9 +1,11 @@
-<section class="detail" aria-labelledby="detail-heading">
-  <a class="detail__back" routerLink="/">
+<app-header>
+  <a headerStart class="detail__back" routerLink="/">
     <span aria-hidden="true">←</span>
-    Back to quotes
+    Back to Quotes
   </a>
+</app-header>
 
+<section class="detail" aria-labelledby="detail-heading">
   <h1 id="detail-heading" #heading tabindex="-1">Quote</h1>
 
   <!-- Always in the DOM: only its text changes, so screen readers announce updates reliably. -->

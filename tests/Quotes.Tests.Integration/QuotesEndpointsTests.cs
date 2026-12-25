@@ -47,6 +47,144 @@ public abstract class QuotesEndpointsTests
     }
 
     [Fact]
+    public async Task GetQuotes_SearchMatchesAuthorOrText_ReturnsOnlyMatches()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var byAuthor = await CreateQuoteAsync(client, "Grace Hopper", "Ships");
+        var byText = await CreateQuoteAsync(client, "Ada", "Grace under pressure");
+        await CreateQuoteAsync(client, "Alan", "Machines");
+
+        // Act
+        var quotes = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?search=Grace");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(byText, byAuthor);
+    }
+
+    [Fact]
+    public async Task GetQuotes_SearchDiffersInCase_StillMatches()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var match = await CreateQuoteAsync(client, "Ada Lovelace", "Numbers");
+        await CreateQuoteAsync(client, "Alan", "Machines");
+
+        // Act
+        var quotes = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?search=LOVELACE");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(match);
+    }
+
+    [Fact]
+    public async Task GetQuotes_SearchMatchBeyondFirstPage_IsFound()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var oldest = await CreateQuoteAsync(client, "Ada", "Needle");
+        await CreateQuoteAsync(client);
+        await CreateQuoteAsync(client);
+
+        // Act
+        var quotes = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?search=Needle&page=1&size=2");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(oldest);
+    }
+
+    [Fact]
+    public async Task GetQuotes_SearchWithPaging_ReturnsNewestFirstAndTotalCount()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var first = await CreateQuoteAsync(client, "Ada", "Needle one");
+        var second = await CreateQuoteAsync(client, "Ada", "Needle two");
+        await CreateQuoteAsync(client);
+        var third = await CreateQuoteAsync(client, "Ada", "Needle three");
+
+        // Act
+        var pageOne = await client.GetAsync("/api/quotes?search=Needle&page=1&size=2");
+        var pageTwo = await client.GetAsync("/api/quotes?search=Needle&page=2&size=2");
+
+        // Assert
+        var pageOneQuotes = await pageOne.Content.ReadFromJsonAsync<List<QuoteResponse>>();
+        var pageTwoQuotes = await pageTwo.Content.ReadFromJsonAsync<List<QuoteResponse>>();
+        pageOneQuotes!.Select(q => q.Id).Should().Equal(third, second);
+        pageTwoQuotes!.Select(q => q.Id).Should().Equal(first);
+        TotalCount(pageOne).Should().Be("3");
+        TotalCount(pageTwo).Should().Be("3");
+    }
+
+    [Theory]
+    [InlineData("%")]
+    [InlineData("_")]
+    [InlineData("[")]
+    [InlineData("\\")]
+    public async Task GetQuotes_SearchWithWildcardCharacters_MatchesLiterally(string character)
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var match = await CreateQuoteAsync(client, "Ada", $"a{character}b");
+        await CreateQuoteAsync(client, "Ada", "axb");
+
+        // Act
+        var quotes = await client.GetFromJsonAsync<List<QuoteResponse>>(
+            $"/api/quotes?search={Uri.EscapeDataString(character)}");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(match);
+    }
+
+    [Fact]
+    public async Task GetQuotes_SearchMatchesDeletedQuote_LeavesItOut()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var kept = await CreateQuoteAsync(client, "Ada", "Needle kept");
+        var deleted = await CreateQuoteAsync(client, "Ada", "Needle deleted");
+        await CreateQuoteAsync(client);
+        (await client.DeleteAsync($"/api/quotes/{deleted}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Act
+        var response = await client.GetAsync("/api/quotes?search=Needle");
+
+        // Assert
+        var quotes = await response.Content.ReadFromJsonAsync<List<QuoteResponse>>();
+        quotes!.Select(q => q.Id).Should().Equal(kept);
+        TotalCount(response).Should().Be("1");
+    }
+
+    [Fact]
+    public async Task GetQuotes_BlankSearch_ReturnsAll()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var first = await CreateQuoteAsync(client);
+        var second = await CreateQuoteAsync(client);
+
+        // Act
+        var quotes = await client.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes?search=%20%20");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(second, first);
+    }
+
+    [Fact]
     public async Task Get_AnyEndpoint_ReturnsCorrelationIdHeader()
     {
         // Arrange
@@ -200,9 +338,12 @@ public abstract class QuotesEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    private static async Task<int> CreateQuoteAsync(HttpClient client)
+    private static string? TotalCount(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("X-Total-Count", out var values) ? values.Single() : null;
+
+    private static async Task<int> CreateQuoteAsync(HttpClient client, string author = "Ada", string text = "Hello")
     {
-        var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
+        var response = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest(author, text));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return int.Parse(response.Headers.Location!.OriginalString.Split('/').Last());
     }

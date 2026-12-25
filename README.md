@@ -5,7 +5,7 @@ My work for the ThinkBridge ThinkSchool program: backend foundations with .NET 1
 ## What this is
 
 The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of quotes, built up piece by piece
-from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list with a detail panel) that calls it.
+from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list, a page for each quote and a page to add one) that calls it.
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
 - **Auth:** its own HS256 JWTs with single-use rotating refresh tokens and reuse detection, plus Microsoft Entra ID as a second token issuer.
@@ -48,7 +48,7 @@ npm ci
 npm start     # http://localhost:4200, /api is proxied to http://localhost:5011
 ```
 
-The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so reading needs no login. Adding a quote (`POST /api/quotes`) needs you to sign in from the form.
+The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so reading needs no login. Adding a quote (`POST /api/quotes`) needs you to sign in first; the app sends you to the login page.
 Details, behaviour and tests: [`frontend/quotes-web/README.md`](frontend/quotes-web/README.md).
 
 ## Run the tests
@@ -74,7 +74,7 @@ The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- 
 | Path | What |
 | --- | --- |
 | [`src/QuotesApi`](src/QuotesApi) | The API |
-| [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (quotes list and detail) |
+| [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (list, detail, add a quote, login) |
 | [`tests/`](tests) | Domain, unit, integration and E2E tests, plus `Shared/` test helpers |
 | [`infra/`](infra) | Bicep for Azure (used by `azd`) |
 | [`ops/`](ops) | Local operations files: the Aspire trace dashboard (`docker-compose.otel.yml`) |

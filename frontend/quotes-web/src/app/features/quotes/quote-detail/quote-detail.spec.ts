@@ -7,7 +7,8 @@ import { provideRouter } from '@angular/router';
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
-import { QuoteDetail, parseQuoteId, parseUtc } from './quote-detail';
+import { parseUtc } from '../data/parse-utc';
+import { QuoteDetail, parseQuoteId } from './quote-detail';
 
 const quoteA: Quote = {
   id: 1,
@@ -71,7 +72,7 @@ describe('QuoteDetail', () => {
   }
 
   function statusEl(): HTMLElement | null {
-    return el().querySelector('[role="status"]');
+    return el().querySelector('.detail__status');
   }
 
   function alertEl(): HTMLElement | null {
@@ -211,7 +212,7 @@ describe('QuoteDetail', () => {
     http.expectOne('/api/quotes/1');
 
     const back = el().querySelector('a.detail__back');
-    expect(back?.textContent).toContain('Back to quotes');
+    expect(back?.textContent).toContain('Back to Quotes');
     expect(back?.getAttribute('href')).toBe('/');
     expect(document.activeElement).toBe(el().querySelector('h1'));
     el().remove();

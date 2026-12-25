@@ -9,14 +9,13 @@ export const routes: Routes = [
   // Must stay above quotes/:quoteId, or "new" is read as a quote id.
   {
     path: 'quotes/new',
-    title: 'Add a quote',
+    title: 'Create quote',
     canActivate: [authGuard],
     loadComponent: () => import('./features/quotes/quote-new/quote-new').then((m) => m.QuoteNew),
   },
   {
     path: 'quotes/:quoteId',
     title: 'Quote',
-    canActivate: [authGuard],
     loadComponent: () =>
       import('./features/quotes/quote-detail/quote-detail').then((m) => m.QuoteDetail),
   },

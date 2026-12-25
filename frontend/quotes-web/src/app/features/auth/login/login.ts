@@ -54,9 +54,16 @@ export class Login implements OnInit {
   readonly submitted = signal(false);
   readonly submitting = signal(false);
   readonly errorMessage = signal('');
+  readonly prompt = signal('');
 
   ngOnInit(): void {
     this.focus(() => this.emailInput());
+    if (this.returnUrl.split('?')[0] === '/quotes/new') {
+      // Set after the first render so screen readers announce it.
+      afterNextRender(() => this.prompt.set('Please log in to create a quote.'), {
+        injector: this.injector,
+      });
+    }
   }
 
   showError(name: FieldName): boolean {

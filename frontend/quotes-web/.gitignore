@@ -6,6 +6,9 @@
 /out-tsc
 /bazel-out
 
+# Personal proxy to the deployed API
+proxy.live.conf.json
+
 # Node
 /node_modules
 npm-debug.log

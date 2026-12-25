@@ -6,17 +6,31 @@ namespace QuotesApi.Repositories;
 
 public class QuoteRepository(QuoteDbContext db, ILogger<QuoteRepository> logger) : IQuoteRepository
 {
-    public async Task<IReadOnlyList<Quote>> GetPageAsync(int page, int size, CancellationToken ct)
+    public async Task<(IReadOnlyList<Quote> Items, int Total)> GetPageAsync(
+        string? search, int page, int size, CancellationToken ct)
     {
-        logger.LogInformation("Fetching quotes page {Page} with size {Size}", page, size);
+        logger.LogInformation("Fetching quotes page {Page} with size {Size}, search length {SearchLength}",
+            page, size, search?.Length ?? 0);
 
-        return await db.Quotes
-            .AsNoTracking()
+        var query = db.Quotes.AsNoTracking();
+        if (!string.IsNullOrEmpty(search))
+        {
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(q => EF.Functions.Like(q.Author, pattern, "\\")
+                || EF.Functions.Like(q.Text, pattern, "\\"));
+        }
+
+        var total = await query.CountAsync(ct);
+        var items = await query
             .OrderByDescending(q => q.Id)
             .Skip((page - 1) * size)
             .Take(size)
             .ToListAsync(ct);
+        return (items, total);
     }
+
+    private static string EscapeLike(string term) =>
+        term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
 
     public async Task<Quote?> GetByIdAsync(int id, CancellationToken ct) =>
         await db.Quotes.AsNoTracking().FirstOrDefaultAsync(q => q.Id == id, ct);

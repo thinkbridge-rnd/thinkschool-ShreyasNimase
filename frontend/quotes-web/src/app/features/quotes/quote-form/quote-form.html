@@ -1,5 +1,5 @@
 <section aria-labelledby="quote-form-heading">
-  <h2 id="quote-form-heading">New quote</h2>
+  <h2 id="quote-form-heading" class="visually-hidden">New quote</h2>
 
   <form class="quote-form" [formGroup]="form" (ngSubmit)="submit()">
     <div class="field">
@@ -9,6 +9,7 @@
         id="quote-author"
         type="text"
         autocomplete="off"
+        placeholder="e.g., Albert Einstein"
         formControlName="author"
         aria-required="true"
         [readOnly]="submitting()"
@@ -18,7 +19,9 @@
       @if (showError('author')) {
         <p id="quote-author-error" class="error">Error: {{ errorText('author') }}</p>
       }
-      <p id="quote-author-count" class="count">{{ authorLength() }} / {{ maxAuthor }} characters</p>
+      <p id="quote-author-count" class="count">
+        {{ authorLength() }} / {{ maxAuthor }}<span class="visually-hidden"> characters</span>
+      </p>
     </div>
 
     <div class="field">
@@ -26,7 +29,8 @@
       <textarea
         #textInput
         id="quote-text"
-        rows="4"
+        rows="6"
+        placeholder="Type the quote text here..."
         formControlName="text"
         aria-required="true"
         [readOnly]="submitting()"
@@ -36,7 +40,9 @@
       @if (showError('text')) {
         <p id="quote-text-error" class="error">Error: {{ errorText('text') }}</p>
       }
-      <p id="quote-text-count" class="count">{{ textLength() }} / {{ maxText }} characters</p>
+      <p id="quote-text-count" class="count">
+        {{ textLength() }} / {{ maxText }}<span class="visually-hidden"> characters</span>
+      </p>
     </div>
 
     <p class="visually-hidden" aria-live="polite">{{ authorLimit() }}</p>
@@ -46,13 +52,20 @@
       <p role="alert" class="error">{{ errorMessage() }}</p>
     }
 
-    <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
-    <button type="submit" [attr.aria-disabled]="submitting()">
-      {{ submitting() ? 'Saving…' : 'Add quote' }}
-    </button>
+    <div class="actions">
+      <a class="cancel" routerLink="/">Cancel</a>
+      <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
+      <button type="submit" [attr.aria-disabled]="submitting()">
+        @if (submitting()) {
+          Saving…
+        } @else {
+          <span aria-hidden="true">+</span> Add quote
+        }
+      </button>
+    </div>
 
     <p role="status" class="quote-status">
-      {{ submitting() ? 'Saving your quote…' : successMessage() }}
+      {{ submitting() ? 'Saving your quote…' : '' }}
     </p>
   </form>
 </section>

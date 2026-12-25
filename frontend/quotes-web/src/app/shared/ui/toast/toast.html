@@ -1,0 +1,21 @@
+<div
+  class="toast"
+  [class.toast--shown]="message() !== ''"
+  (mouseenter)="setHovered(true)"
+  (mouseleave)="setHovered(false)"
+  (focusin)="setFocused(true)"
+  (focusout)="setFocused(false)"
+>
+  @if (message() !== '') {
+    <svg class="toast__icon" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
+      <circle cx="12" cy="12" r="12" />
+      <path d="M6.5 12.5l3.5 3.5 7.5-8" />
+    </svg>
+  }
+  <p role="status" class="toast__message">{{ message() }}</p>
+  @if (message() !== '') {
+    <button type="button" class="toast__close" aria-label="Dismiss notification" (click)="close()">
+      <span aria-hidden="true">×</span>
+    </button>
+  }
+</div>

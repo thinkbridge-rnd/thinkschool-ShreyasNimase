@@ -15,7 +15,8 @@ import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, map, of, switchMap } from 'rxjs';
 
-import { toAppError } from '../../../core/errors/app-error';
+import { toAppError } from '../../../core/errors/app-error';import { AppHeader } from '../../../shared/ui/app-header/app-header';
+import { parseUtc } from '../data/parse-utc';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 import { QuotesStore } from '../data/quotes-store';
@@ -55,15 +56,9 @@ export function parseQuoteId(raw: string): number | null {
   return id <= MAX_QUOTE_ID ? id : null;
 }
 
-// The API sends the "Z" today; a zone-less value would be read as local time, so assume UTC.
-export function parseUtc(value: string): Date {
-  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
-  return new Date(hasZone ? value : `${value}Z`);
-}
-
 @Component({
   selector: 'app-quote-detail',
-  imports: [DatePipe, RouterLink],
+  imports: [AppHeader, DatePipe, RouterLink],
   templateUrl: './quote-detail.html',
   styleUrl: './quote-detail.css',
 })
@@ -158,7 +153,10 @@ export class QuoteDetail {
       title.setTitle(quote ? `Quote by ${quote.author}` : 'Quote');
     });
 
-    afterNextRender(() => this.heading().nativeElement.focus());
+    afterNextRender(() => {
+      document.documentElement.scrollTop = 0;
+      this.heading().nativeElement.focus();
+    });
   }
 
   retry(): void {

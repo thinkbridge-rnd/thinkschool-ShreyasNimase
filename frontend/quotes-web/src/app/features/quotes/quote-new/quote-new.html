@@ -1,10 +1,13 @@
+<app-header />
+
 <section class="new" aria-labelledby="new-heading">
   <a class="new__back" routerLink="/">
     <span aria-hidden="true">←</span>
-    Back to quotes
+    Back to Quotes
   </a>
 
-  <h1 id="new-heading" #heading tabindex="-1">Add a quote</h1>
+  <h1 id="new-heading" #heading tabindex="-1">Create quote</h1>
+  <p class="new__subtitle">Share a timeless quote or idea with the community</p>
 
   <div class="new__card">
     <app-quote-form (created)="onCreated($event)" />
