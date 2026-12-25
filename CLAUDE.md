@@ -154,7 +154,7 @@ frontend/quotes-web/
         └── quotes/
             ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts
             ├── quote-list/          /  (public, eager)
-            ├── quote-detail/        /quotes/:quoteId (sign-in, lazy)
+            ├── quote-detail/        /quotes/:quoteId (public, lazy)
             ├── quote-new/           /quotes/new (sign-in, lazy)
             ├── quote-form/          reactive forms (the standard)
 ```
