@@ -1,0 +1,112 @@
+name: deploy-web
+
+# Push only: the repo is public, so a pull request must never reach the deploy job.
+on:
+  push:
+    branches:
+      - main
+      - day17-piece1-static-web-apps
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: rg-quotes-web-dev
+  FUNCTION_APP: func-quotes-proxy-sn01
+  STATIC_WEB_APP: swa-quotes-web
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/quotes-web/package-lock.json
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install frontend packages
+        working-directory: frontend/quotes-web
+        run: npm ci
+
+      - name: Test frontend
+        working-directory: frontend/quotes-web
+        run: npm test -- --watch=false
+
+      - name: Build frontend
+        working-directory: frontend/quotes-web
+        run: npm run build
+
+      - name: Test .NET units
+        run: dotnet test tests/Quotes.Tests.Unit
+
+      # Zipped here because upload-artifact skips hidden folders, and the package needs .azurefunctions.
+      - name: Package
+        run: |
+          mkdir -p package
+          dotnet publish src/QuotesProxy -c Release -o publish-proxy
+          (cd publish-proxy && zip -qr ../package/proxy.zip .)
+          cp -r frontend/quotes-web/dist/quotes-web/browser package/site
+          test -f package/site/staticwebapp.config.json
+          test -f package/site/robots.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package
+
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy the Function
+        run: |
+          az functionapp deployment source config-zip \
+            --name "$FUNCTION_APP" --resource-group "$RESOURCE_GROUP" --src package/proxy.zip
+
+      - name: Read the site deployment token
+        id: swa
+        run: |
+          token=$(az staticwebapp secrets list \
+            --name "$STATIC_WEB_APP" --resource-group "$RESOURCE_GROUP" --query properties.apiKey -o tsv)
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the site
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          action: upload
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          app_location: package/site
+          api_location: ""
+          output_location: ""
+          skip_app_build: true
