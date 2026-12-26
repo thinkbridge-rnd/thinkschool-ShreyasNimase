@@ -42,11 +42,31 @@ describe('App', () => {
     TestBed.inject(HttpTestingController).expectOne((r) => r.url === '/api/quotes');
   });
 
-  it('route_login_showsTheLoginPage', async () => {
+  it('route_quoteList_rendersOneHeaderAboveTheScrollArea', async () => {
+    configure();
+    const el = await visit('/quotes');
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url === '/api/quotes');
+
+    expect(el.querySelectorAll('app-header')).toHaveLength(1);
+    expect(el.querySelector('main app-header')).toBeNull();
+    expect(el.querySelector('app-header a.back-link')).toBeNull();
+  });
+
+  it('route_quoteDetail_showsBackToQuotesBelowTheHeader', async () => {
+    configure();
+    const el = await visit('/quotes/1');
+    TestBed.inject(HttpTestingController).expectOne('/api/quotes/1');
+
+    expect(el.querySelector('app-header a.back-link')).toBeNull();
+    expect(el.querySelector('main a.detail__back')?.getAttribute('href')).toBe('/');
+  });
+
+  it('route_login_showsTheLoginPageWithoutTheHeader', async () => {
     configure();
     const el = await visit('/login');
 
     expect(el.querySelector('app-login')).not.toBeNull();
+    expect(el.querySelector('app-header')).toBeNull();
   });
 
   it('route_quoteDetailSignedOut_showsTheQuoteWithoutSigningIn', async () => {
@@ -119,7 +139,7 @@ describe('App', () => {
 
     expect(TestBed.inject(Router).url).toBe('/');
     expect(el.querySelector('app-quote-new')).toBeNull();
-    expect(el.querySelector('app-toast [role="status"]')?.textContent?.trim()).toBe(
+    expect(el.querySelector('main app-toast [role="status"]')?.textContent?.trim()).toBe(
       'Quote added successfully',
     );
     expect(focused).toBe(el.querySelector('#quotes-heading'));

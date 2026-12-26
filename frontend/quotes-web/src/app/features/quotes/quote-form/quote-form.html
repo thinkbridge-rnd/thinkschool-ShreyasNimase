@@ -53,9 +53,9 @@
     }
 
     <div class="actions">
-      <a class="cancel" routerLink="/">Cancel</a>
+      <a class="cancel btn btn--secondary" routerLink="/">Cancel</a>
       <!-- aria-disabled, not disabled: a disabled button would drop keyboard focus. -->
-      <button type="submit" [attr.aria-disabled]="submitting()">
+      <button type="submit" class="btn btn--primary" [attr.aria-disabled]="submitting()">
         @if (submitting()) {
           Saving…
         } @else {

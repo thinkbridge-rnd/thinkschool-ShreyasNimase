@@ -7,7 +7,7 @@ import { QuotesApi } from './quotes-api';
 
 export type LoadStatus = 'idle' | 'loading' | 'error' | 'success';
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 12;
 const SEARCH_DELAY_MS = 300;
 
 @Injectable({ providedIn: 'root' })
@@ -79,10 +79,10 @@ export class QuotesStore {
     this.moreRequest = this.api.getPage(nextPage, PAGE_SIZE, this._term()).subscribe({
       next: ({ items: quotes, total }) => {
         this.page = nextPage;
-        this._hasMore.set(quotes.length === PAGE_SIZE);
         const known = new Set(this._quotes().map((q) => q.id));
         this._quotes.update((current) => [...current, ...quotes.filter((q) => !known.has(q.id))]);
         this._total.set(Math.max(total, this._quotes().length));
+        this._hasMore.set(quotes.length === PAGE_SIZE && this._quotes().length < this._total());
         this._loadingMore.set(false);
       },
       error: (error: unknown) => {
@@ -152,7 +152,7 @@ export class QuotesStore {
         this.page = 1;
         this._term.set(term);
         this._total.set(total);
-        this._hasMore.set(items.length === PAGE_SIZE);
+        this._hasMore.set(items.length === PAGE_SIZE && items.length < total);
         this._quotes.set(items);
         this._searching.set(false);
         this._status.set('success');

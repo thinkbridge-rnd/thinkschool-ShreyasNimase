@@ -1,6 +1,7 @@
 <div
   class="toast"
   [class.toast--shown]="message() !== ''"
+  [class.toast--notice]="tone() === 'notice'"
   (mouseenter)="setHovered(true)"
   (mouseleave)="setHovered(false)"
   (focusin)="setFocused(true)"
@@ -9,7 +10,11 @@
   @if (message() !== '') {
     <svg class="toast__icon" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
       <circle cx="12" cy="12" r="12" />
-      <path d="M6.5 12.5l3.5 3.5 7.5-8" />
+      @if (tone() === 'notice') {
+        <path d="M12 6.5v7M12 16.5v.5" />
+      } @else {
+        <path d="M6.5 12.5l3.5 3.5 7.5-8" />
+      }
     </svg>
   }
   <p role="status" class="toast__message">{{ message() }}</p>

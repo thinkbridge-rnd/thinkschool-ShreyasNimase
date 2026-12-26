@@ -32,6 +32,22 @@ describe('Toast', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('render_noticeTone_usesNeutralStyleNotTheSuccessOne', () => {
+    const el = setup('');
+    fixture.componentRef.setInput('tone', 'notice');
+    show('Log in required to add a quote.');
+
+    const toast = el.querySelector('.toast') as HTMLElement;
+    expect(toast.classList).toContain('toast--notice');
+    expect(toast.classList).toContain('toast--shown');
+  });
+
+  it('render_defaultTone_isSuccessWithoutNoticeClass', () => {
+    const el = setup('Quote added successfully');
+
+    expect(el.querySelector('.toast')?.classList).not.toContain('toast--notice');
+  });
+
   it('render_emptyMessage_keepsOnlyAnEmptyStatusAndNeverDismisses', () => {
     const el = setup('');
 

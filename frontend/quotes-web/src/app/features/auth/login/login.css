@@ -1,32 +1,94 @@
 .login {
+  position: relative;
+  overflow: hidden;
   display: flex;
-  align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-height: 100dvh;
-  padding: 1rem;
-  background: var(--color-paper);
+  min-height: 100%;
+  padding: 2.5rem 1rem;
+  background: #f4f5fa;
 }
 
-.login__card {
+.login::before,
+.login::after {
+  position: absolute;
+  font-family: var(--font-quote);
+  font-size: 12rem;
+  line-height: 1;
+  color: var(--color-accent);
+  opacity: 0.07;
+  pointer-events: none;
+  user-select: none;
+}
+
+.login::before {
+  content: '“';
+  top: 0.5rem;
+  left: 1rem;
+}
+
+.login::after {
+  content: '”';
+  right: 1rem;
+  bottom: 0;
+}
+
+.login__column {
+  position: relative;
+  z-index: 1;
   box-sizing: border-box;
   width: 100%;
   max-width: 400px;
-  padding: 32px;
+}
+
+.login__card {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2rem 2rem 1.75rem;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+.login__card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-logo-orange));
 }
 
 .login__back {
-  color: var(--color-muted);
+  display: block;
+  margin-top: 1.25rem;
+  color: var(--color-accent-hover);
   font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.login__back:hover {
+  color: var(--color-ink);
+}
+
+.login__intro {
+  text-align: center;
+}
+
+.login__logo {
+  display: block;
+  height: 3rem;
+  width: auto;
+  margin: 0 auto;
 }
 
 h1 {
-  margin: 1rem 0 0.25rem;
+  margin: 0.5rem 0 0.25rem;
   color: var(--color-ink);
+  font-size: 1.5rem;
 }
 
 .login__subtitle {
@@ -48,6 +110,20 @@ label {
   display: block;
   margin: 0.75rem 0 0.25rem;
   font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.login__field {
+  position: relative;
+}
+
+.login__icon {
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
 }
 
 input {
@@ -55,36 +131,42 @@ input {
   width: 100%;
   min-width: 0;
   font: inherit;
-  padding: 0.5rem 0.75rem;
+  padding: 0.625rem 0.75rem 0.625rem 2.5rem;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-ink);
 }
 
+input::placeholder {
+  color: var(--color-placeholder-border);
+}
+
+/* One indicator per state: the border and the soft ring, never the browser outline too. */
 input:focus {
+  outline: none;
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.18);
 }
 
 input[aria-invalid='true'] {
-  border: 2px solid var(--color-alert);
+  border: 1px solid var(--color-alert);
+  outline: none;
+  box-shadow: none;
 }
 
-input:focus-visible,
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.15);
 }
 
-.login__password {
-  display: flex;
-  gap: 0.5rem;
+.login__field--password input {
+  padding-right: 2.75rem;
 }
 
 .login__field-error {
   margin: 0.25rem 0 0;
   color: var(--color-alert);
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -95,21 +177,32 @@ button {
 }
 
 .login__toggle {
-  flex: none;
-  padding: 0 0.75rem;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  padding: 0;
   background: transparent;
+  color: var(--color-muted);
+  border: none;
+}
+
+.login__toggle:hover {
   color: var(--color-ink);
-  border: 1px solid var(--color-border);
 }
 
 .login__submit {
   width: 100%;
   margin-top: 1.25rem;
-  padding: 0.625rem;
+  padding: 0.7rem;
   border: none;
+  border-radius: 8px;
   background: var(--color-accent);
   color: var(--color-on-accent);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .login__submit:hover {

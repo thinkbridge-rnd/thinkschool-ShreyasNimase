@@ -5,7 +5,7 @@
 
 .toast {
   position: fixed;
-  /* Just below the sticky header. */
+  /* Just below the header. */
   top: 6rem;
   right: 1rem;
   left: 1rem;
@@ -19,18 +19,28 @@
 }
 
 .toast--shown {
+  --toast-fg: var(--color-success);
+  --toast-bg: var(--color-success-bg);
+  --toast-border: var(--color-success);
   display: flex;
   align-items: center;
   gap: 0.75rem;
   box-sizing: border-box;
   padding: 0.75rem 0.75rem 0.75rem 1rem;
-  background: var(--color-success-bg);
-  border: 1px solid var(--color-success);
+  background: var(--toast-bg);
+  border: 1px solid var(--toast-border);
   border-left-width: 4px;
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
-  color: var(--color-success);
-  font-weight: 600;
+  color: var(--toast-fg);
+  font-weight: 500;
+}
+
+/* Warnings and other non-success messages: never green. */
+.toast--notice {
+  --toast-fg: var(--color-notice);
+  --toast-bg: var(--color-notice-bg);
+  --toast-border: var(--color-notice-border);
 }
 
 @media (min-width: 40rem) {
@@ -42,13 +52,14 @@
 
 .toast__icon {
   flex: none;
-  fill: var(--color-success);
+  fill: var(--toast-fg);
 }
 
 .toast__icon path {
   fill: none;
   stroke: var(--color-on-accent);
   stroke-width: 2.5;
+  stroke-linecap: round;
 }
 
 .toast__close {
@@ -67,11 +78,11 @@
 }
 
 .toast__close:hover {
-  background: rgba(22, 101, 52, 0.12);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .toast__close:focus-visible {
-  outline: 2px solid var(--color-success);
+  outline: 2px solid var(--toast-fg);
   outline-offset: 2px;
 }
 

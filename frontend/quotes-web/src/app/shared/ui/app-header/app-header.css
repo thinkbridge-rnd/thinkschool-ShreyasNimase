@@ -1,7 +1,7 @@
 :host {
   display: block;
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 10;
 }
 
@@ -15,17 +15,13 @@
   /* Centres the content at the same width as the page below. */
   padding: 0.5rem max(1rem, (100% - var(--content-width)) / 2 + 1rem);
   background: var(--color-surface);
-  border-bottom: 3px solid var(--color-accent);
+  border-bottom: 2px solid var(--color-accent);
 }
 
-.app-header__start,
 .app-header__end {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-}
-
-.app-header__end {
   flex-wrap: wrap;
   justify-content: flex-end;
   margin-left: auto;
@@ -41,17 +37,10 @@
   text-decoration: none;
 }
 
-.app-header__logo rect {
-  fill: var(--color-brand);
-}
-
-.app-header__logo path {
-  fill: var(--color-on-accent);
-}
-
-.app-header__status {
-  margin: 0;
-  color: var(--color-muted);
+.app-header__logo img {
+  display: block;
+  width: auto;
+  height: 2.25rem;
 }
 
 .app-header__account {
@@ -69,7 +58,7 @@
   background: var(--color-accent);
   color: var(--color-on-accent);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -117,7 +106,7 @@
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
@@ -136,8 +125,15 @@
   background: var(--color-brand-hover);
 }
 
-a:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+.app-header__button.app-header__logout {
+  border-color: var(--color-alert-border);
+  background: var(--color-alert-bg);
+  color: var(--color-alert);
+  font-weight: 600;
+}
+
+.app-header__button.app-header__logout:hover {
+  border-color: var(--color-alert);
+  background: var(--color-alert);
+  color: var(--color-on-accent);
 }

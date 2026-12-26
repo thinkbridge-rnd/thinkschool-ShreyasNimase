@@ -68,7 +68,7 @@ export class Login implements OnInit {
 
   showError(name: FieldName): boolean {
     const control = this.form.controls[name];
-    return control.invalid && (control.touched || this.submitted());
+    return control.invalid && this.submitted();
   }
 
   togglePassword(): void {
