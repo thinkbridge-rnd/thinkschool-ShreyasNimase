@@ -67,7 +67,7 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 
 The honest breakdown (it is heavier on integration tests than a classic pyramid) is in [`docs/testing-strategy.md`](docs/testing-strategy.md).
 
-The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- --watch=false`). They use `HttpTestingController` and never call the real API. `deploy-web.yml` runs them before each deploy; `ci.yml` does not.
+The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- --watch=false`). They use `HttpTestingController` and never call the real API. `ci.yml` runs them and the build on every push; `deploy-web.yml` runs both again before each deploy.
 
 ## Folder map
 
@@ -90,7 +90,7 @@ The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- 
 
 | Workflow | Runs |
 | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | On every push and on PRs to `main`: restore, build, test (everything except E2E) with TRX and coverage, upload both as artifacts. Fails on a red test, overall line coverage under 80%, or `QuotesApi.Auth` line coverage under 80% |
+| [`ci.yml`](.github/workflows/ci.yml) | On every push and on PRs to `main`: frontend tests and build in one job; in another, restore, build, test (everything except E2E) with TRX and coverage, upload both as artifacts. Fails on a red test, overall line coverage under 80%, or `QuotesApi.Auth` line coverage under 80% |
 | [`day1-orders-ci.yml`](.github/workflows/day1-orders-ci.yml) | The Day 1 Orders exercise tests, only when that folder changes |
 | [`deploy-web.yml`](.github/workflows/deploy-web.yml) | On pushes to `main` and `day17-piece1-static-web-apps`, never on PRs: frontend tests and build, .NET unit tests, then deploys the proxy Function and the site |
 

@@ -597,7 +597,7 @@ dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir M
 
 ## CI
 
-`.github/workflows/ci.yml` runs one job, `build-and-test`, on every push and on pull requests to `main`:
+`.github/workflows/ci.yml` runs two jobs on every push and on pull requests to `main`. `frontend` runs `npm ci`, the tests and the build in `frontend/quotes-web/`. `build-and-test` does the .NET side:
 
 1. restore, `build --no-restore`, then `test --no-build --filter "Category!=E2E"` on `QuotesApi.slnx` with the TRX logger and `XPlat Code Coverage` (settings in `coverlet.runsettings`: only `[QuotesApi]*`; `Migrations/` and `Program.cs` excluded)
 2. ReportGenerator merges the `coverage.cobertura.xml` files into `coverage-report/`

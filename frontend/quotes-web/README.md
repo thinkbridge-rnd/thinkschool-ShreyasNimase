@@ -21,7 +21,7 @@ npm start      # http://localhost:4200
 | `npm run build` | Production build into `dist/` (ignored by git) |
 | `npm test -- --watch=false` | Vitest, once |
 
-`.github/workflows/deploy-web.yml` runs the tests and the build before each deploy. `ci.yml` does not run the frontend.
+`.github/workflows/deploy-web.yml` runs the tests and the build before each deploy. `ci.yml` runs both on every push and on pull requests to `main`.
 
 ## On Azure
 
@@ -33,13 +33,9 @@ The app is hosted on Azure Static Web Apps. `/api` goes to the proxy Function in
 
 ## Lighthouse
 
-Measure a production build, not `npm start`: the dev build is not minified and scores much lower. With the API running, stop `npm start`, then:
+Don't score `ng serve`, with or without `--configuration production`: it sends unminified, uncompressed JavaScript and scores much lower.
 
-```powershell
-npx ng serve --configuration production --no-hmr --no-live-reload
-```
-
-Run Lighthouse on `http://localhost:4200` in an incognito window, so browser extensions are left out.
+Run Lighthouse on the deployed Static Web Apps site, in an incognito window so browser extensions are left out. To measure locally, serve the `npm run build` output (`dist/quotes-web/browser`) from a server that compresses responses and forwards `/api` to the API. The repo doesn't include one.
 
 ## The API it uses
 
