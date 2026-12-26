@@ -116,7 +116,7 @@ describe('QuoteDetail', () => {
     expect(cmp.state().status).toBe('loading');
     expect(statusEl()?.textContent).toContain('Loading quote');
     expect(el().querySelector('blockquote')?.textContent).toContain(quoteA.text);
-    expect(el().textContent).toContain('— Ada Lovelace');
+    expect(el().querySelector('.detail__author')?.textContent?.trim()).toBe('Ada Lovelace');
     expect(el().querySelector('.detail__card')?.getAttribute('style')).toContain(
       'view-transition-name: quote-1',
     );
@@ -184,10 +184,8 @@ describe('QuoteDetail', () => {
 
     const text = el().textContent ?? '';
     expect(el().querySelector('blockquote')?.textContent).toContain(quoteA.text);
-    expect(text).toContain('— Ada Lovelace');
-    expect(text).toContain('Quote ID');
-    expect(text).toContain('#1');
-    expect(text).toContain('Created');
+    expect(el().querySelector('.detail__author')?.textContent?.trim()).toBe('Ada Lovelace');
+    expect(text).toContain('ID: 1');
     // Same instant whatever the time zone of the machine running the test.
     expect(el().querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T00:00:00.000Z');
     expect(cmp.createdAt()?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
@@ -205,15 +203,12 @@ describe('QuoteDetail', () => {
     expect(TestBed.inject(Title).getTitle()).toBe('Quote by Ada Lovelace');
   });
 
-  it('render_page_hasBackLinkToListAndFocusesHeading', async () => {
+  it('render_page_focusesHeading', async () => {
     setup();
     document.body.appendChild(el());
     await open('1');
     http.expectOne('/api/quotes/1');
 
-    const back = el().querySelector('a.detail__back');
-    expect(back?.textContent).toContain('Back to Quotes');
-    expect(back?.getAttribute('href')).toBe('/');
     expect(document.activeElement).toBe(el().querySelector('h1'));
     el().remove();
   });
@@ -228,6 +223,68 @@ describe('QuoteDetail', () => {
     expect(cmp.state().status).toBe('notFound');
     expect(alertEl()?.textContent).toContain("couldn't find that");
     expect(retryButton()).toBeNull();
+  });
+
+  function copyButton(): HTMLButtonElement | null {
+    return el().querySelector<HTMLButtonElement>('button.detail__copy');
+  }
+
+  function toastText(): string {
+    return el().querySelector('.toast__message')?.textContent?.trim() ?? '';
+  }
+
+  // jsdom has no clipboard, so each test supplies one and removes it again.
+  async function clickCopy(writeText: (text: string) => Promise<void>): Promise<void> {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    copyButton()?.click();
+    await fixture.whenStable();
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+
+  it('render_page_showsBackLinkAndBreadcrumb', async () => {
+    setup();
+    await open('7');
+    http.expectOne('/api/quotes/7');
+
+    expect(el().querySelector('a.detail__back')?.getAttribute('href')).toBe('/');
+    expect(el().querySelector('.detail__crumbs')?.textContent?.trim()).toBe(
+      'Quotes / Detail / Quote #7',
+    );
+  });
+
+  it('render_storePreview_hasNoCopyButtonYet', async () => {
+    setup();
+    seedStore([quoteA]);
+    await open('1');
+    http.expectOne('/api/quotes/1');
+
+    expect(copyButton()).toBeNull();
+  });
+
+  it('copy_clicked_writesTextAndAuthorAndConfirms', async () => {
+    setup();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+
+    await clickCopy(writeText);
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('“The engine weaves patterns.” — Ada Lovelace');
+    expect(toastText()).toBe('Quote copied.');
+    expect(el().querySelector('.toast--notice')).toBeNull();
+  });
+
+  it('copy_clipboardRefuses_showsANoticeNotASuccess', async () => {
+    setup();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    await clickCopy(() => Promise.reject(new Error('denied')));
+
+    expect(toastText()).toContain("Couldn't copy the quote.");
+    expect(el().querySelector('.toast--notice')).not.toBeNull();
   });
 
   it('render_apiReturns500_showsFriendlyErrorWithRetryAndHidesServerText', async () => {

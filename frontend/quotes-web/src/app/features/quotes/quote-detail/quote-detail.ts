@@ -15,7 +15,9 @@ import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, map, of, switchMap } from 'rxjs';
 
-import { toAppError } from '../../../core/errors/app-error';import { AppHeader } from '../../../shared/ui/app-header/app-header';
+import { toAppError } from '../../../core/errors/app-error';
+import { scrollAreaOf } from '../../../shared/ui/scroll-area';
+import { Toast, ToastTone } from '../../../shared/ui/toast/toast';
 import { parseUtc } from '../data/parse-utc';
 import { Quote } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
@@ -58,19 +60,23 @@ export function parseQuoteId(raw: string): number | null {
 
 @Component({
   selector: 'app-quote-detail',
-  imports: [AppHeader, DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, Toast],
   templateUrl: './quote-detail.html',
   styleUrl: './quote-detail.css',
 })
 export class QuoteDetail {
   private readonly api = inject(QuotesApi);
   private readonly store = inject(QuotesStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly quoteId = input.required<string>();
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   readonly id = computed(() => parseQuoteId(this.quoteId()));
+
+  readonly notice = signal('');
+  readonly noticeTone = signal<ToastTone>('success');
 
   private readonly attempt = signal(0);
 
@@ -154,12 +160,26 @@ export class QuoteDetail {
     });
 
     afterNextRender(() => {
-      document.documentElement.scrollTop = 0;
+      const area = scrollAreaOf(this.host.nativeElement);
+      if (area !== null) {
+        area.scrollTop = 0;
+      }
       this.heading().nativeElement.focus();
     });
   }
 
   retry(): void {
     this.attempt.update((n) => n + 1);
+  }
+
+  async copy(quote: Quote): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(`“${quote.text}” — ${quote.author}`);
+      this.noticeTone.set('success');
+      this.notice.set('Quote copied.');
+    } catch {
+      this.noticeTone.set('notice');
+      this.notice.set("Couldn't copy the quote. Select the text and copy it instead.");
+    }
   }
 }

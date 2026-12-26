@@ -8,7 +8,7 @@ import { NewQuote, Quote, QuotePage } from './quote.model';
 export class QuotesApi {
   private readonly http = inject(HttpClient);
 
-  getPage(page = 1, size = 20, search = ''): Observable<QuotePage> {
+  getPage(page = 1, size = 12, search = ''): Observable<QuotePage> {
     let params = new HttpParams().set('page', page).set('size', size);
     if (search !== '') {
       params = params.set('search', search);

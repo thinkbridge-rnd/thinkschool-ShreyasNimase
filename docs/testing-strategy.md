@@ -30,7 +30,7 @@ rules down into domain/unit tests, not to delete integration tests.
 | --- | --- | --- |
 | Your laptop, while coding | Domain + Unit (`dotnet test tests/Quotes.Tests.Unit`), or Integration with `--filter "Db!=SqlServer"` | Seconds, no Docker |
 | Before pushing | `dotnet test QuotesApi.slnx --filter "Category!=E2E"` | Same as CI; needs Docker for the SQL Server tests |
-| CI on every push and PR to `main` | Everything except E2E, with coverage | `ci.yml`: build, test, TRX + coverage artifacts, 80% overall and 80% Auth line-coverage gates |
+| CI on every push and PR to `main` | Frontend tests and build; .NET everything except E2E, with coverage | `ci.yml`: build, test, TRX + coverage artifacts, 80% overall and 80% Auth line-coverage gates |
 | Push to `main` or `day17-piece1-static-web-apps` | Frontend tests and build, .NET unit tests | `deploy-web.yml`: the site and the proxy Function deploy only if they pass |
 | After a deploy | `Quotes.Tests.E2E` with `QUOTES_E2E_BASE_URL` set | Proves the deployed app answers. Read-only, so safe on a live environment |
 

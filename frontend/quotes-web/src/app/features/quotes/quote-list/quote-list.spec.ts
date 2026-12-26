@@ -5,7 +5,6 @@ import { Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
-import { Auth } from '../../../core/auth/auth';
 import { Quote } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
 import { QuoteList } from './quote-list';
@@ -15,6 +14,9 @@ const quotes: Quote[] = [
   { id: 2, author: 'Alan Turing', text: 'We can only see a short distance ahead.', createdAtUtc: '2026-01-02T00:00:00Z' },
   { id: 3, author: 'Grace Hopper', text: 'A ship in port is safe.', createdAtUtc: '2026-01-03T00:00:00Z' },
 ];
+
+// More matches than any test loads, so only a short page ends the list.
+const moreToCome = { headers: { 'X-Total-Count': '100' } };
 
 describe('QuoteList', () => {
   let fixture: ComponentFixture<QuoteList>;
@@ -233,7 +235,8 @@ describe('QuoteList', () => {
     it('render_returningToList_keepsQuotesPagesAndSearchWithoutARequest', async () => {
       setup();
       http.expectOne((r) => r.url === '/api/quotes').flush(
-        Array.from({ length: 20 }, (_, i) => ({ ...quotes[0], id: i + 1, text: `Text ${i + 1}` })),
+        Array.from({ length: 12 }, (_, i) => ({ ...quotes[0], id: i + 1, text: `Text ${i + 1}` })),
+        moreToCome,
       );
       await fixture.whenStable();
       store.loadMore();
@@ -255,21 +258,27 @@ describe('QuoteList', () => {
     });
 
     it('render_returningToList_restoresTheScrollPosition', async () => {
+      const main = document.createElement('main');
+      document.body.appendChild(main);
       setup();
+      main.appendChild(fixture.nativeElement);
       flushQuotes(quotes);
       await fixture.whenStable();
-      // jsdom does no layout, so the window position has to be faked.
-      vi.spyOn(window, 'scrollY', 'get').mockReturnValue(300);
-      window.dispatchEvent(new Event('scroll'));
+      // jsdom does no layout, so the scroll position of the shell's <main> has to be faked.
+      const getScrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'get').mockReturnValue(300);
+      main.dispatchEvent(new Event('scroll'));
       fixture.destroy();
 
       const setScrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
       create();
+      main.appendChild(fixture.nativeElement);
       await fixture.whenStable();
 
       expect(setScrollTop).toHaveBeenCalledWith(300);
       expect(store.takeScroll()).toBe(0);
       setScrollTop.mockRestore();
+      getScrollTop.mockRestore();
+      main.remove();
     });
   });
 
@@ -288,7 +297,7 @@ describe('QuoteList', () => {
         (r) =>
           r.url === '/api/quotes' &&
           r.params.get('page') === String(page) &&
-          r.params.get('size') === '20',
+          r.params.get('size') === '12',
       );
     }
 
@@ -304,11 +313,11 @@ describe('QuoteList', () => {
 
     it('render_fullFirstPage_showsLoadMoreAndLoadedCount', async () => {
       setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       await fixture.whenStable();
 
       expect(moreButton()?.textContent).toContain('Load more');
-      expect(el().textContent).toContain('Showing 20 of 20 quotes');
+      expect(el().textContent).toContain('Showing 12 of 100 quotes');
     });
 
     it('render_shortFirstPage_hidesLoadMore', async () => {
@@ -320,9 +329,25 @@ describe('QuoteList', () => {
       expect(el().textContent).toContain('Showing 5 of 5 quotes');
     });
 
+    it('render_lastFullPage_hidesLoadMoreAndKeepsTheShownCount', async () => {
+      const total = { headers: { 'X-Total-Count': '24' } };
+      const shown = () => el().querySelector('.quotes__shown')?.textContent?.trim();
+      setup();
+      pageRequest(1).flush(makeQuotes(1, 12), total);
+      await fixture.whenStable();
+      expect(shown()).toBe('Showing 12 of 24');
+
+      moreButton()?.click();
+      pageRequest(2).flush(makeQuotes(13, 12), total);
+      await fixture.whenStable();
+
+      expect(moreButton()).toBeNull();
+      expect(shown()).toBe('Showing 24 of 24');
+    });
+
     it('loadMore_clicked_requestsNextPageAndAppends', async () => {
       setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       await fixture.whenStable();
 
       moreButton()?.click();
@@ -331,20 +356,20 @@ describe('QuoteList', () => {
       expect(moreButton()?.getAttribute('aria-disabled')).toBe('true');
       expect(el().textContent).toContain('Loading more quotes');
 
-      pageRequest(2).flush(makeQuotes(21, 6));
+      pageRequest(2).flush(makeQuotes(13, 6), { headers: { 'X-Total-Count': '18' } });
       await fixture.whenStable();
 
-      expect(store.quotes()).toHaveLength(26);
+      expect(store.quotes()).toHaveLength(18);
       expect(cardTexts()[0]).toBe('Text 1');
-      expect(cardTexts()[25]).toBe('Text 26');
+      expect(cardTexts()[17]).toBe('Text 18');
       expect(store.loadingMore()).toBe(false);
       expect(moreButton()).toBeNull();
-      expect(el().textContent).toContain('Showing 26 of 26 quotes');
+      expect(el().textContent).toContain('Showing 18 of 18 quotes');
     });
 
     it('loadMore_clickedWhileLoading_makesOnlyOneRequest', async () => {
       setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       await fixture.whenStable();
 
       moreButton()?.click();
@@ -357,24 +382,24 @@ describe('QuoteList', () => {
 
     it('loadMore_requestFails_showsFriendlyErrorAndRetryRequestsSamePage', async () => {
       setup();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       await fixture.whenStable();
 
       moreButton()?.click();
       pageRequest(2).flush('SQL exploded', { status: 500, statusText: 'Server Error' });
       await fixture.whenStable();
 
-      expect(el().querySelectorAll('li')).toHaveLength(20);
+      expect(el().querySelectorAll('li')).toHaveLength(12);
       const alert = el().querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('Something went wrong on our side.');
       expect(el().textContent).not.toContain('SQL exploded');
 
       (alert?.querySelector('button') as HTMLButtonElement).click();
       await fixture.whenStable();
-      pageRequest(2).flush(makeQuotes(21, 3));
+      pageRequest(2).flush(makeQuotes(13, 3), moreToCome);
       await fixture.whenStable();
 
-      expect(el().querySelectorAll('li')).toHaveLength(23);
+      expect(el().querySelectorAll('li')).toHaveLength(15);
       expect(el().querySelector('[role="alert"]')).toBeNull();
     });
   });
@@ -454,59 +479,33 @@ describe('QuoteList', () => {
     });
   });
 
-  describe('header', () => {
-    async function signIn(): Promise<void> {
-      TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
-      http
-        .expectOne('/api/auth/login')
-        .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
-    }
-
-    async function signedIn(): Promise<QuoteList> {
-      const cmp = setup();
-      flushQuotes(quotes);
-      await signIn();
-      await fixture.whenStable();
-      return cmp;
-    }
-
-    it('addQuote_rendered_isALinkToTheNewQuotePageWithNoInlineForm', async () => {
+  describe('add quote', () => {
+    it('addQuote_rendered_isAButtonWithNoInlineForm', async () => {
       setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
       const add = el().querySelector('.hero__add');
-      expect(add?.tagName).toBe('A');
-      expect(add?.getAttribute('href')).toBe('/quotes/new');
+      expect(add?.tagName).toBe('BUTTON');
       expect(add?.textContent).toContain('Add Your Quote');
-      expect(el().querySelectorAll('a[href="/quotes/new"]')).toHaveLength(1);
+      expect(el().querySelectorAll('a[href="/quotes/new"]')).toHaveLength(0);
       expect(el().querySelector('app-quote-form')).toBeNull();
     });
 
-    it('header_signedOut_linksToLoginAndShowsNoLogOut', async () => {
+    it('addQuote_signedOut_showsLogInToastAndStaysOnTheList', async () => {
       setup();
       flushQuotes(quotes);
       await fixture.whenStable();
 
-      const link = el().querySelector('a.app-header__login');
-      expect(link?.getAttribute('href')).toBe('/login?returnUrl=%2Fquotes');
-      expect(el().querySelector('.app-header__logout')).toBeNull();
+      (el().querySelector('button.hero__add') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el().querySelector('.toast__message')?.textContent?.trim()).toBe(
+        'Log in required to add a quote.',
+      );
+      expect(TestBed.inject(Router).url).toBe('/');
     });
 
-    it('header_signedIn_showsEmailAndLogOutBringsBackLogIn', async () => {
-      await signedIn();
-      expect(el().querySelector('.app-header__login')).toBeNull();
-
-      (el().querySelector('.app-header__avatar') as HTMLButtonElement).click();
-      await fixture.whenStable();
-      expect(el().querySelector('.app-header__email')?.textContent?.trim()).toBe('ada@quotes.local');
-      (el().querySelector('.app-header__logout') as HTMLButtonElement).click();
-      http.expectOne('/api/auth/logout').flush(null);
-      await fixture.whenStable();
-
-      expect(el().querySelector('.app-header__login')).not.toBeNull();
-      expect(el().textContent).toContain('You are logged out.');
-    });
   });
 
   describe('count badge', () => {
@@ -524,7 +523,7 @@ describe('QuoteList', () => {
       await fixture.whenStable();
 
       expect(whileLoading).toBeUndefined();
-      expect(badge()).toBe('124 available');
+      expect(badge()).toBe('124 total');
     });
   });
 

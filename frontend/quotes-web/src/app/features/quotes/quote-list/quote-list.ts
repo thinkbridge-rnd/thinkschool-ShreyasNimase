@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -12,27 +13,29 @@ import {
 import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 
-import { AppHeader } from '../../../shared/ui/app-header/app-header';
-import { Toast } from '../../../shared/ui/toast/toast';
+import { scrollAreaOf } from '../../../shared/ui/scroll-area';
+import { Toast, ToastTone } from '../../../shared/ui/toast/toast';
 import { addedAgo } from '../data/added-ago';
 import { QuotesStore } from '../data/quotes-store';
 import { QuoteHero } from '../quote-hero/quote-hero';
 
 @Component({
   selector: 'app-quote-list',
-  imports: [AppHeader, QuoteHero, RouterLink, Toast],
+  imports: [QuoteHero, RouterLink, Toast],
   templateUrl: './quote-list.html',
   styleUrls: ['./quote-list.css', './quote-card.css'],
-  host: { '(window:scroll)': 'onScroll()' },
 })
 export class QuoteList {
   private readonly titleService = inject(Title);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly store = inject(QuotesStore);
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   readonly notice = signal('');
+  readonly noticeTone = signal<ToastTone>('success');
   readonly resultText = computed(() => {
     if (this.store.searching()) {
       return 'Searching…';
@@ -53,6 +56,7 @@ export class QuoteList {
     if (notice !== '') {
       // Filled after the first render so screen readers announce the status change.
       afterNextRender(() => {
+        this.noticeTone.set('success');
         this.notice.set(notice);
         this.heading().nativeElement.focus();
       });
@@ -71,11 +75,30 @@ export class QuoteList {
       }
       const top = this.store.takeScroll();
       if (top > 0) {
-        afterNextRender(() => (document.documentElement.scrollTop = top), {
-          injector: this.injector,
-        });
+        afterNextRender(
+          () => {
+            const area = scrollAreaOf(this.host.nativeElement);
+            if (area !== null) {
+              area.scrollTop = top;
+            }
+          },
+          { injector: this.injector },
+        );
       }
     });
+
+    afterNextRender(
+      () => {
+        const area = scrollAreaOf(this.host.nativeElement);
+        if (area === null) {
+          return;
+        }
+        const saveScroll = () => this.store.saveScroll(area.scrollTop);
+        area.addEventListener('scroll', saveScroll, { passive: true });
+        this.destroyRef.onDestroy(() => area.removeEventListener('scroll', saveScroll));
+      },
+      { injector: this.injector },
+    );
 
     this.store.ensureLoaded();
   }
@@ -90,10 +113,6 @@ export class QuoteList {
     return this.store.lastOpenedId() === id ? `quote-${id}` : null;
   }
 
-  onScroll(): void {
-    this.store.saveScroll(window.scrollY);
-  }
-
   addedAgo(createdAtUtc: string): string {
     return addedAgo(createdAtUtc, new Date());
   }
@@ -104,6 +123,11 @@ export class QuoteList {
 
   dismissNotice(): void {
     this.notice.set('');
+  }
+
+  showSignInNotice(): void {
+    this.noticeTone.set('notice');
+    this.notice.set('Log in required to add a quote.');
   }
 
   clearSearch(): void {

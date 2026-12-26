@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { QuotesApi } from './quotes-api';
 
 describe('QuotesApi', () => {
-  it('getPage_noArguments_requestsPage1Size20', () => {
+  it('getPage_noArguments_requestsPage1Size12', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -16,7 +16,7 @@ describe('QuotesApi', () => {
 
     const req = http.expectOne((r) => r.url === '/api/quotes');
     expect(req.request.params.get('page')).toBe('1');
-    expect(req.request.params.get('size')).toBe('20');
+    expect(req.request.params.get('size')).toBe('12');
     expect(req.request.params.has('search')).toBe(false);
     req.flush([]);
     http.verify();
@@ -30,7 +30,7 @@ describe('QuotesApi', () => {
     const http = TestBed.inject(HttpTestingController);
     let total = 0;
 
-    api.getPage(1, 20, 'a+b & c').subscribe((page) => (total = page.total));
+    api.getPage(1, 12, 'a+b & c').subscribe((page) => (total = page.total));
 
     const req = http.expectOne((r) => r.url === '/api/quotes');
     expect(req.request.params.get('search')).toBe('a+b & c');

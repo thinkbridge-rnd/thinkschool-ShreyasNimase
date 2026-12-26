@@ -122,13 +122,13 @@ describe('QuoteForm', () => {
     expect(savingPlus).toBeNull();
   });
 
-  it('blur_emptyField_showsItsErrorOnly', async () => {
+  it('blur_emptyField_showsNoErrorUntilSubmit', async () => {
     await setup();
 
     author().dispatchEvent(new Event('blur'));
     await fixture.whenStable();
 
-    expectInvalid(author(), 'Author is required.');
+    expectValid(author());
     expectValid(text());
   });
 

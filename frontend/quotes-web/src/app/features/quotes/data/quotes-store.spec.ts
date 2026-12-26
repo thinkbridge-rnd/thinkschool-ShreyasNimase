@@ -21,6 +21,9 @@ function makeQuotes(from: number, count: number): Quote[] {
   }));
 }
 
+// More matches than any test loads, so only a short page ends the list.
+const moreToCome = { headers: { 'X-Total-Count': '100' } };
+
 describe('QuotesStore', () => {
   let store: QuotesStore;
   let http: HttpTestingController;
@@ -39,7 +42,7 @@ describe('QuotesStore', () => {
       (r) =>
         r.url === '/api/quotes' &&
         r.params.get('page') === String(page) &&
-        r.params.get('size') === '20',
+        r.params.get('size') === '12',
     );
   }
 
@@ -56,7 +59,7 @@ describe('QuotesStore', () => {
       setup();
       vi.useFakeTimers();
       store.ensureLoaded();
-      pageRequest(1).flush(makeQuotes(1, 20), { headers: { 'X-Total-Count': '45' } });
+      pageRequest(1).flush(makeQuotes(1, 12), { headers: { 'X-Total-Count': '45' } });
     }
 
     afterEach(() => vi.useRealTimers());
@@ -98,13 +101,13 @@ describe('QuotesStore', () => {
       loaded();
       store.setQuery('Text');
       vi.advanceTimersByTime(300);
-      searchRequest('Text').flush(makeQuotes(1, 20), { headers: { 'X-Total-Count': '23' } });
+      searchRequest('Text').flush(makeQuotes(1, 12), { headers: { 'X-Total-Count': '15' } });
 
       store.loadMore();
-      searchRequest('Text', 2).flush(makeQuotes(21, 3), { headers: { 'X-Total-Count': '23' } });
+      searchRequest('Text', 2).flush(makeQuotes(13, 3), { headers: { 'X-Total-Count': '15' } });
 
-      expect(store.quotes()).toHaveLength(23);
-      expect(store.total()).toBe(23);
+      expect(store.quotes()).toHaveLength(15);
+      expect(store.total()).toBe(15);
     });
 
     it('loadMore_searchWaiting_makesNoRequest', () => {
@@ -165,15 +168,15 @@ describe('QuotesStore', () => {
     it('ensureLoaded_alreadyLoaded_keepsQuotesPagesAndQueryWithoutARequest', () => {
       setup();
       store.ensureLoaded();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.loadMore();
-      pageRequest(2).flush(makeQuotes(21, 20));
+      pageRequest(2).flush(makeQuotes(13, 12), moreToCome);
       store.setQuery('Text 3');
 
       store.ensureLoaded();
 
       http.expectNone((r) => r.url === '/api/quotes');
-      expect(store.quotes()).toHaveLength(40);
+      expect(store.quotes()).toHaveLength(24);
       expect(store.query()).toBe('Text 3');
       expect(store.status()).toBe('success');
     });
@@ -227,7 +230,7 @@ describe('QuotesStore', () => {
     it('load_fullFirstPage_hasMore', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       expect(store.hasMore()).toBe(true);
     });
@@ -240,18 +243,39 @@ describe('QuotesStore', () => {
       expect(store.hasMore()).toBe(false);
     });
 
+    it('load_fullFirstPageHoldingEveryMatch_hasNoMore', () => {
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 12), { headers: { 'X-Total-Count': '12' } });
+
+      expect(store.hasMore()).toBe(false);
+    });
+
+    it('loadMore_fullPageReachingTheTotal_hasNoMore', () => {
+      const total = { headers: { 'X-Total-Count': '24' } };
+      setup();
+      store.load();
+      pageRequest(1).flush(makeQuotes(1, 12), total);
+      expect(store.hasMore()).toBe(true);
+
+      store.loadMore();
+      pageRequest(2).flush(makeQuotes(13, 12), total);
+
+      expect(store.hasMore()).toBe(false);
+    });
+
     it('loadMore_called_requestsNextPageAndAppends', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
       expect(store.loadingMore()).toBe(true);
-      pageRequest(2).flush(makeQuotes(21, 6));
+      pageRequest(2).flush(makeQuotes(13, 6), moreToCome);
 
-      expect(store.quotes()).toHaveLength(26);
+      expect(store.quotes()).toHaveLength(18);
       expect(store.quotes()[0].text).toBe('Text 1');
-      expect(store.quotes()[25].text).toBe('Text 26');
+      expect(store.quotes()[17].text).toBe('Text 18');
       expect(store.loadingMore()).toBe(false);
       expect(store.hasMore()).toBe(false);
     });
@@ -259,19 +283,19 @@ describe('QuotesStore', () => {
     it('loadMore_emptyPageAfterFullPage_hasNoMore', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
       pageRequest(2).flush([]);
 
       expect(store.hasMore()).toBe(false);
-      expect(store.quotes()).toHaveLength(20);
+      expect(store.quotes()).toHaveLength(12);
     });
 
     it('loadMore_calledWhileLoading_makesOnlyOneRequest', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
       store.loadMore();
@@ -282,7 +306,7 @@ describe('QuotesStore', () => {
     it('loadMore_loadInFlight_makesNoRequest', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.load();
 
       store.loadMore();
@@ -295,27 +319,27 @@ describe('QuotesStore', () => {
     it('loadMore_requestFails_keepsQuotesAndRetryRequestsSamePage', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
       pageRequest(2).flush('SQL exploded', { status: 500, statusText: 'Server Error' });
 
-      expect(store.quotes()).toHaveLength(20);
+      expect(store.quotes()).toHaveLength(12);
       expect(store.status()).toBe('success');
       expect(store.moreError()).toContain('Something went wrong on our side.');
       expect(store.moreError()).not.toContain('SQL exploded');
 
       store.loadMore();
-      pageRequest(2).flush(makeQuotes(21, 3));
+      pageRequest(2).flush(makeQuotes(13, 3), moreToCome);
 
-      expect(store.quotes()).toHaveLength(23);
+      expect(store.quotes()).toHaveLength(15);
       expect(store.moreError()).toBe('');
     });
 
     it('load_refreshWhileLoadingMore_cancelsItAndResetsToPageOne', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
       const more = pageRequest(2);
@@ -332,23 +356,23 @@ describe('QuotesStore', () => {
     it('loadMore_pageRepeatsKnownId_doesNotShowItTwice', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
 
       store.loadMore();
-      pageRequest(2).flush(makeQuotes(20, 3));
+      pageRequest(2).flush(makeQuotes(12, 3), moreToCome);
 
-      expect(store.quotes().map((q) => q.id)).toEqual(Array.from({ length: 22 }, (_, i) => i + 1));
+      expect(store.quotes().map((q) => q.id)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
     });
 
     it('loadMore_afterRefresh_requestsPageTwoAgain', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.loadMore();
-      pageRequest(2).flush(makeQuotes(21, 20));
+      pageRequest(2).flush(makeQuotes(13, 12), moreToCome);
 
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.loadMore();
 
       pageRequest(2);
@@ -359,25 +383,25 @@ describe('QuotesStore', () => {
     it('invalidate_loadedList_nextEnsureLoadedReloadsPageOne', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.loadMore();
-      pageRequest(2).flush(makeQuotes(21, 20));
+      pageRequest(2).flush(makeQuotes(13, 12), moreToCome);
 
       store.invalidate();
       expect(store.status()).toBe('idle');
-      expect(store.quotes()).toHaveLength(40);
+      expect(store.quotes()).toHaveLength(24);
       http.expectNone((r) => r.url === '/api/quotes');
 
       store.ensureLoaded();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       expect(store.status()).toBe('success');
-      expect(store.quotes()).toHaveLength(20);
+      expect(store.quotes()).toHaveLength(12);
     });
 
     it('invalidate_loadMoreInFlight_cancelsItAndClearsLoadingMore', () => {
       setup();
       store.load();
-      pageRequest(1).flush(makeQuotes(1, 20));
+      pageRequest(1).flush(makeQuotes(1, 12), moreToCome);
       store.loadMore();
       const more = pageRequest(2);
 

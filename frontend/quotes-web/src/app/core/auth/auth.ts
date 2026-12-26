@@ -15,15 +15,16 @@ export class Auth {
   private readonly accessToken = signal('');
   private refreshToken = '';
   private readonly signedInEmail = signal('');
+  private readonly signInNotice = signal(false);
 
   private refreshing?: Observable<string>;
-  private signOutNotice = false;
 
   // Stops a late refresh from reviving a signed-out session.
   private session = 0;
 
   readonly token = this.accessToken.asReadonly();
   readonly email = this.signedInEmail.asReadonly();
+  readonly justSignedIn = this.signInNotice.asReadonly();
   readonly isSignedIn = computed(() => this.accessToken() !== '');
 
   signIn(email: string, password: string): Observable<void> {
@@ -32,6 +33,7 @@ export class Auth {
         this.clear();
         this.store(response);
         this.signedInEmail.set(email);
+        this.signInNotice.set(true);
       }),
     );
   }
@@ -73,7 +75,6 @@ export class Auth {
 
   signOut(): void {
     const token = this.refreshToken;
-    this.signOutNotice = true;
     this.clear();
     if (token !== '') {
       this.http
@@ -82,10 +83,8 @@ export class Auth {
     }
   }
 
-  takeSignOutNotice(): boolean {
-    const pending = this.signOutNotice;
-    this.signOutNotice = false;
-    return pending;
+  dismissSignInNotice(): void {
+    this.signInNotice.set(false);
   }
 
   private store(response: TokenResponse): void {
@@ -99,5 +98,6 @@ export class Auth {
     this.refreshToken = '';
     this.accessToken.set('');
     this.signedInEmail.set('');
+    this.signInNotice.set(false);
   }
 }

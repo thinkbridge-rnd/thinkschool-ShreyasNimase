@@ -2,6 +2,8 @@ import { Component, computed, effect, input, output, signal } from '@angular/cor
 
 export const TOAST_MS = 5000;
 
+export type ToastTone = 'success' | 'notice';
+
 @Component({
   selector: 'app-toast',
   templateUrl: './toast.html',
@@ -9,6 +11,7 @@ export const TOAST_MS = 5000;
 })
 export class Toast {
   readonly message = input('');
+  readonly tone = input<ToastTone>('success');
   readonly dismissed = output<void>();
 
   private readonly hovered = signal(false);

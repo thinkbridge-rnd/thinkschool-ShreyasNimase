@@ -1,15 +1,13 @@
-<app-header />
-
-<app-quote-hero />
+<app-quote-hero (signInRequired)="showSignInNotice()" />
 
 <section class="quotes" aria-labelledby="quotes-heading">
   <div class="quotes__toolbar">
     <div class="quotes__title-row">
       <h2 id="quotes-heading" #heading tabindex="-1" class="quotes__title">Explore Quotes</h2>
       <!-- Right after the heading, so Tab reaches its close button first. -->
-      <app-toast [message]="notice()" (dismissed)="dismissNotice()" />
+      <app-toast [message]="notice()" [tone]="noticeTone()" (dismissed)="dismissNotice()" />
       @if (store.status() === 'success') {
-        <span class="quotes__count">{{ store.total() }} available</span>
+        <span class="quotes__count">{{ store.total() }} total</span>
       }
     </div>
 
@@ -86,6 +84,7 @@
           <p role="status" class="quotes__more-status">
             {{ store.loadingMore() ? 'Loading more quotes…' : '' }}
           </p>
+          <p class="quotes__shown">Showing {{ store.quotes().length }} of {{ store.total() }}</p>
 
           @if (store.moreError()) {
             <div role="alert" class="quotes__error">

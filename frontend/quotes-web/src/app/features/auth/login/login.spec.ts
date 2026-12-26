@@ -72,6 +72,18 @@ describe('Login', () => {
     expect(el('.login__prompt').textContent?.trim()).toBe(expected);
   });
 
+  it('blur_emptyFields_showsNoErrorUntilSubmit', async () => {
+    await visit('/login');
+
+    for (const selector of ['#login-email', '#login-password']) {
+      el(selector).dispatchEvent(new Event('blur'));
+    }
+    await harness.fixture.whenStable();
+
+    expect(el('.login__field-error')).toBeNull();
+    expect(el('#login-email').getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('submit_empty_showsErrorsAndSendsNothing', async () => {
     await visit('/login');
 

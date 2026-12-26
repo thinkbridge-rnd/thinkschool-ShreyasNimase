@@ -47,7 +47,7 @@ describe('AppHeader', () => {
 
     expect(el.querySelector('.app-header__logo')?.getAttribute('href')).toBe('/');
     expect(el.querySelector('.app-header__login')?.getAttribute('href')).toBe(
-      '/login?returnUrl=%2Fquotes',
+      '/login?returnUrl=%2F',
     );
     expect(el.querySelector('a[href="/quotes/new"]')).toBeNull();
     expect(el.querySelector('.app-header__avatar')).toBeNull();
@@ -140,6 +140,68 @@ describe('AppHeader', () => {
     await fixture.whenStable();
 
     expect(el.querySelector('#account-menu')).toBeNull();
+  });
+
+  it('render_header_hasNoBackLink', async () => {
+    configure();
+    const el = await create();
+
+    expect(el.querySelector('a.back-link')).toBeNull();
+  });
+
+  function toastText(el: HTMLElement): string {
+    return el.querySelector('.toast__message')?.textContent?.trim() ?? '';
+  }
+
+  it('render_afterLogin_showsTheLoggedInToastUntilDismissed', async () => {
+    configure();
+    signIn();
+    const el = await create();
+    expect(toastText(el)).toBe('Logged in successfully');
+    expect(el.querySelector('.toast--notice')).toBeNull();
+
+    (el.querySelector('.toast__close') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(toastText(el)).toBe('');
+
+    fixture.destroy();
+    expect(toastText(await create())).toBe('');
+  });
+
+  it('render_afterAWrongPassword_showsNoToast', async () => {
+    configure();
+    TestBed.inject(Auth)
+      .signIn('ada@quotes.local', 'wrong')
+      .subscribe({ error: () => undefined });
+    http.expectOne('/api/auth/login').flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(toastText(await create())).toBe('');
+  });
+
+  it('logOut_onTheList_announcesLoggedOutAndStaysOnThePage', async () => {
+    configure();
+    signIn();
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'url', 'get').mockReturnValue('/quotes');
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const el = await create();
+    await openMenu(el);
+
+    (el.querySelector('.app-header__logout') as HTMLButtonElement).click();
+    http.expectOne('/api/auth/logout').flush(null);
+    await fixture.whenStable();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(el.querySelector('.toast__message')?.textContent?.trim()).toBe(
+      'Logged out successfully',
+    );
+    expect(el.querySelector('.toast--notice')).toBeNull();
+    expect(el.textContent).not.toContain('You are logged out.');
+
+    (el.querySelector('.toast__close') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(el.querySelector('.toast__message')?.textContent?.trim()).toBe('');
+    expect(el.querySelector('.app-header__login')).not.toBeNull();
   });
 
   it('logOut_onAProtectedPage_goesToTheList', async () => {

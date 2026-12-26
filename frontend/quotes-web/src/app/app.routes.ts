@@ -22,6 +22,7 @@ export const routes: Routes = [
   {
     path: 'login',
     title: 'Log in',
+    data: { header: false },
     loadComponent: () => import('./features/auth/login/login').then((m) => m.Login),
   },
   { path: '**', redirectTo: '' },

@@ -21,7 +21,7 @@ npm start      # http://localhost:4200
 | `npm run build` | Production build into `dist/` (ignored by git) |
 | `npm test -- --watch=false` | Vitest, once |
 
-`.github/workflows/deploy-web.yml` runs the tests and the build before each deploy. `ci.yml` does not run the frontend.
+`.github/workflows/deploy-web.yml` runs the tests and the build before each deploy. `ci.yml` runs both on every push and on pull requests to `main`.
 
 ## On Azure
 
@@ -33,13 +33,9 @@ The app is hosted on Azure Static Web Apps. `/api` goes to the proxy Function in
 
 ## Lighthouse
 
-Measure a production build, not `npm start`: the dev build is not minified and scores much lower. With the API running, stop `npm start`, then:
+Don't score `ng serve`, with or without `--configuration production`: it sends unminified, uncompressed JavaScript and scores much lower.
 
-```powershell
-npx ng serve --configuration production --no-hmr --no-live-reload
-```
-
-Run Lighthouse on `http://localhost:4200` in an incognito window, so browser extensions are left out.
+Run Lighthouse on the deployed Static Web Apps site, in an incognito window so browser extensions are left out. To measure locally, serve the `npm run build` output (`dist/quotes-web/browser`) from a server that compresses responses and forwards `/api` to the API. The repo doesn't include one.
 
 ## The API it uses
 
@@ -47,7 +43,7 @@ The two `GET` calls are anonymous. `POST` needs a signed-in user (see "Adding a 
 
 | Call | Used for | Notes |
 | --- | --- | --- |
-| `GET /api/quotes?page=1&size=20&search=love` | The list and search | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, newest first. `search` is left out when empty, and is at most 100 characters. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The `X-Total-Count` header is the number of matches. |
+| `GET /api/quotes?page=1&size=12&search=love` | The list and search | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, newest first. `search` is left out when empty, and is at most 100 characters. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The `X-Total-Count` header is the number of matches. |
 | `GET /api/quotes/{id}` | The detail | One `{ id, author, text, createdAtUtc }`. A missing or soft-deleted quote is a 404 with a `ProblemDetails` body (401 and 403 too). |
 | `POST /api/auth/login`, `refresh`, `logout` | Sign in and out | Login takes `{ email, password }`; login and refresh return `{ access_token, refresh_token, expires_in }`. |
 | `POST /api/quotes` | The form | Body `{ author, text }`, each 1 to 200 and 1 to 1000 characters after trimming. 201 with the saved quote. 400 has `errors.author` or `errors.text` (first failing field only). 401 without a valid token, 403 without `quotes.write`. |
@@ -72,22 +68,24 @@ The guard (`core/auth/auth-guard.ts`) sends a signed-out visitor to `/login?retu
 
 ## Adding a quote
 
-Anyone can browse and search. **Add Your Quote** in the home page banner is shown to everyone and opens `/quotes/new`. A signed-out visitor goes to `/login` first, sees "Please log in to create a quote." and, after signing in (with the seed user from the root README), lands on the form. Opening the login page any other way shows no message.
+Anyone can browse and search. **Add Your Quote** in the home page banner is shown to everyone. Signed in, it opens `/quotes/new`. Signed out, it shows a "Log in required to add a quote." toast and stays on the list. Opening `/quotes/new` directly while signed out goes to `/login`, which says "Please log in to create a quote." and, after signing in (with the seed user from the root README), lands on the form. Opening the login page any other way shows no message.
 
 - The access and refresh tokens are kept in memory only, so reloading the page signs you out.
 - When the access token expires (15 minutes), the next request gets a 401, the app refreshes once and retries. Concurrent requests share one refresh, because each refresh token works only once.
 - Signed-in quote requests carry the token in `Authorization` and in `X-User-Token`. Static Web Apps replaces `Authorization`, so the Function reads `X-User-Token`; the API reads only `Authorization`.
-- **Logout** clears the tokens and revokes the refresh token on the API.
+- **Logout** clears the tokens, revokes the refresh token on the API and shows a "Logged out successfully" toast.
 
 ## What it does
 
-- **Header:** `shared/ui/app-header` is sticky on the list, quote and create pages, with the QuoteHub logo, a slot for a back link (used by the quote page) and, signed out, **Login**. Signed in, it shows only a round button with the first letter of the email; it opens a small panel with the full email and **Logout**, and closes again on a second click, a click outside, Escape (focus returns to the button) or tabbing away. Logging out on a page that needs sign-in returns to the list.
-- **Home page:** a banner with an "Add Your Quote" link, then "Explore Quotes" with the number of quotes, the search box and a grid of cards (3 columns, 2 on tablets, 1 on phones). Each card shows up to 3 lines of text, the author and how long ago it was added.
-- **List:** loads page 1 (20 quotes). **Load more quotes** fetches the next page and appends it. A page shorter than 20 ends the list, and ids already loaded are skipped.
+- **Login and logout** each confirm with a toast.
+- **Header:** `shared/ui/app-header` sits above the list, quote and create pages, with the QuoteHub logo and, signed out, **Login**. The login page has no header. Signed in, it shows only a round button with the first letter of the email; it opens a small panel with the full email and **Logout**, and closes again on a second click, a click outside, Escape (focus returns to the button) or tabbing away. Logging out on a page that needs sign-in returns to the list.
+- **Login page:** a centred card with email and password fields, a button to show the password and "Back to quotes" below it. Errors show only after **Log in** is pressed.
+- **Home page:** a banner with an "Add Your Quote" button, then "Explore Quotes" with the total (for example "124 total"), the search box and a grid of cards (3 columns, 2 on tablets, 1 on phones). Each card shows up to 3 lines of text, with the author and the age of the quote anchored at the bottom. "Showing 12 of 124" sits below the grid.
+- **List:** loads page 1 (12 quotes). **Load more quotes** fetches the next page and appends it. A page shorter than 12, or reaching the total, ends the list, and ids already loaded are skipped.
 - **List state is kept:** the quotes, the Load more pages, the search text and the scroll position live in `QuotesStore`, which is app-wide, so they survive opening a quote and coming back. Coming back sends no request, unless a quote was saved. Saving marks the list stale, and it reloads page 1 the next time it opens. If the first load failed, coming back retries it. Only the store changes this state: components read it through read-only signals.
-- **Create:** a typed reactive form in a card on `/quotes/new` (focus starts on the page heading, with "Back to Quotes" above it) with the same limits as the API. Counters show "0 / 200" and "0 / 1000" (screen readers also hear "characters"); **Cancel** goes back to the list without saving. Errors show after a field is left or on submit, focus moves to the first invalid field, a second submit is ignored while saving, and on success you are taken back to the list (the form is replaced in history, so Back does not reopen it). The list reloads page 1, shows a "Quote added successfully" toast once, in the top-right corner (it closes after 5 seconds or with ×, and the time pauses while the pointer or focus is on it), and moves focus to the "Explore Quotes" heading. If saving fails you stay on the form with your text kept. Server error text is never shown.
+- **Create:** a typed reactive form in a card on `/quotes/new` (focus starts on the page heading, with "Back to Quotes" above it) with the same limits as the API. Counters show "0 / 200" and "0 / 1000" (screen readers also hear "characters"); **Cancel** goes back to the list without saving. Errors show only after **+ Add quote** is pressed, focus moves to the first invalid field, a second submit is ignored while saving, and on success you are taken back to the list (the form is replaced in history, so Back does not reopen it). The list reloads page 1, shows a "Quote added successfully" toast once, in the top-right corner (it closes after 5 seconds or with ×, and the time pauses while the pointer or focus is on it), and moves focus to the "Explore Quotes" heading. If saving fails you stay on the form with your text kept. Server error text is never shown.
 - **Search:** asks the API for matches by author or text across all quotes, 300 ms after you stop typing. A new term cancels the running request and starts again at page 1; Load more and Try again keep the term. The current results stay on screen while searching, and a status line shows the number of matches.
-- **Detail page:** each quote in the list is a link to `/quotes/<id>`. The page shows text, author, id and created date, has its own tab title ("Quote by <author>"), a "Back to quotes" link, and moves focus to its heading when it opens.
+- **Detail page:** each quote in the list is a link to `/quotes/<id>`. The page shows text, author, id, created date, a breadcrumb and a **Copy Quote** button (text and author, confirmed by a toast), has its own tab title ("Quote by <author>"), a "Back to Quotes" link below the header, and moves focus to its heading when it opens.
 - **Quote id in the URL:** the id is checked before any request. Only a whole number from 1 to 2147483647 is accepted; "abc", "0", "-1" and "1.5" show a friendly message and send nothing.
 - **While loading:** the detail shows the text and author already in the list store, so there is something to animate into. A 404 or an error replaces it.
 - **Stale responses:** a newer id cancels the older request, so an old quote never shows under a new one. A newer list load cancels an older one too.
@@ -95,7 +93,7 @@ Anyone can browse and search. **Add Your Quote** in the home page banner is show
 - **View Transitions:** opening a quote morphs its card into the detail page and back. Only the last opened quote has a `view-transition-name`. The animation is skipped under `prefers-reduced-motion`, and browsers without View Transitions just navigate.
 - **Errors:** an interceptor turns every failed request into an `AppError` (`kind`, `status`, a fixed friendly `message`, and field `errors` on a 400). Components show the message; server text is never shown.
 - **Retry:** only `GET`, only on status 0, 502, 503 or 504, up to 3 times, waiting about 0.5, 1 and 2 seconds with jitter. With `npm start`, a stopped API reaches the app as a 500 from the dev proxy, so it is not retried.
-- **Layout:** the whole page scrolls, and coming back to the list restores the position. The detail and add-a-quote pages are a single centred column and open at the top. All pages work down to 360px. Below 56rem the list heading and quote count take their own row, so the count arriving after the load does not push the search box down (a layout shift).
+- **Layout:** the header stays at the top and only `<main>` below it scrolls, so the scrollbar starts under the header. Coming back to the list restores the position. The detail and add-a-quote pages are a single centred column and open at the top. All pages work down to 360px. Below 56rem the list heading and quote count take their own row, so the count arriving after the load does not push the search box down (a layout shift).
 - **Accessibility:** real links and buttons, visible focus, `role="status"` for loading and counts, `role="alert"` for errors, a spinner that stops under `prefers-reduced-motion`. Text colours were checked for WCAG AA contrast.
 
 ## Code map
@@ -103,7 +101,7 @@ Anyone can browse and search. **Add Your Quote** in the home page banner is show
 ```
 src/app/
 ├── app.ts, app.config.ts, app.routes.ts
-├── shared/ui/        app-header (top bar), toast
+├── shared/ui/        app-header (top bar), toast, scroll-area (finds <main>)
 ├── features/auth/
 │   └── login/         the /login page
 ├── core/
@@ -121,7 +119,7 @@ src/app/
     └── quote-detail/  the /quotes/:quoteId page (route param input, state signal, switchMap)
 ```
 
-Colours and shared state colours are CSS variables in `src/styles.css`.
+Colours and the two font stacks (`--font-body` for the interface, `--font-quote` for quote text) are CSS variables in `src/styles.css`. Both use fonts already on the device, so nothing is downloaded.
 
 ## Tests
 

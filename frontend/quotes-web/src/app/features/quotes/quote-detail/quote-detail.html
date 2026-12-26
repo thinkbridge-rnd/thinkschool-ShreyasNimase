@@ -1,12 +1,12 @@
-<app-header>
-  <a headerStart class="detail__back" routerLink="/">
-    <span aria-hidden="true">←</span>
-    Back to Quotes
-  </a>
-</app-header>
-
 <section class="detail" aria-labelledby="detail-heading">
-  <h1 id="detail-heading" #heading tabindex="-1">Quote</h1>
+  <h1 id="detail-heading" #heading tabindex="-1" class="visually-hidden">Quote</h1>
+
+  <a class="detail__back" routerLink="/"><span aria-hidden="true">←</span> Back to Quotes</a>
+  @if (id(); as quoteNumber) {
+    <p class="detail__crumbs">Quotes / Detail / Quote #{{ quoteNumber }}</p>
+  }
+
+  <app-toast [message]="notice()" [tone]="noticeTone()" (dismissed)="notice.set('')" />
 
   <!-- Always in the DOM: only its text changes, so screen readers announce updates reliably. -->
   <p
@@ -20,23 +20,25 @@
 
   @if (shown(); as q) {
     <article class="detail__card" [style.view-transition-name]="'quote-' + q.id">
+      <span class="detail__mark detail__mark--open" aria-hidden="true">“</span>
       <blockquote class="detail__text">{{ q.text }}</blockquote>
-      <p class="detail__author">— {{ q.author }}</p>
+      <span class="detail__mark detail__mark--close" aria-hidden="true">”</span>
+      <p class="detail__author">{{ q.author }}</p>
       @if (status() === 'success') {
-        <dl class="detail__meta">
-          <div>
-            <dt>Quote ID</dt>
-            <dd>#{{ q.id }}</dd>
-          </div>
-          <div>
-            <dt>Created</dt>
-            <dd>
-              <time [attr.datetime]="createdAt()?.toISOString()">{{
-                createdAt() | date: 'd MMM y, h:mm a'
-              }}</time>
-            </dd>
-          </div>
-        </dl>
+        <p class="detail__meta">
+          <time [attr.datetime]="createdAt()?.toISOString()">{{
+            createdAt() | date: 'd MMM y, h:mm a'
+          }}</time>
+          <span aria-hidden="true">·</span>
+          <span>ID: {{ q.id }}</span>
+        </p>
+        <button type="button" class="btn btn--secondary detail__copy" (click)="copy(q)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+          </svg>
+          Copy Quote
+        </button>
       }
     </article>
   }
