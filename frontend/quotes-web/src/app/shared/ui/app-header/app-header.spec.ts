@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { Auth } from '../../../core/auth/auth';
+import { fakeToken } from '../../../core/auth/fake-token';
 import { AppHeader } from './app-header';
 
 describe('AppHeader', () => {
@@ -21,7 +22,7 @@ describe('AppHeader', () => {
     TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
     http
       .expectOne('/api/auth/login')
-      .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
+      .flush({ access_token: fakeToken('ada@quotes.local'), expires_in: 900 });
   }
 
   async function create(): Promise<HTMLElement> {

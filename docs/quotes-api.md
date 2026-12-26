@@ -151,7 +151,7 @@ Function app (`src/QuotesProxy`, .NET 10, Flex Consumption) makes the call. Link
 | `POST /api/quotes` | The signed-in user's, from the `X-User-Token` header |
 | `POST /api/auth/login`, `refresh`, `logout` | None |
 
-- **Only these six calls are forwarded.** The proxy passes back the status, the body and `X-Total-Count`.
+- **Only these six calls are forwarded.** The proxy passes back the status, the body, `X-Total-Count` and `Set-Cookie`. On the three auth calls it also forwards the `quotes_refresh` cookie (no other cookie) and the `X-Quotes-Auth` header. Its HTTP client stores no cookies, so one user's cookie is never sent for another.
 - **The incoming `Authorization` header is never forwarded:** Static Web Apps replaces it with its own token.
 - **Errors:** 502 when the identity token can't be obtained or the API can't be reached, 504 on a timeout (30 s). A read never falls back to an anonymous call, because that would hide a broken identity.
 - **Direct calls to the Function are refused** (401): linking it turns on sign-in that accepts only the Static Web App.
@@ -172,9 +172,9 @@ First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/da
 
 | Method | Path                        | Auth      | Description                                              | Success                 | Errors   |
 | ------ | --------------------------- | --------- | -------------------------------------------------------- | ----------------------- | -------- |
-| POST   | `/api/auth/login`           | -         | Log in. Body: `{"email": "...", "password": "..."}`      | 200 + tokens            | 400, 401 |
-| POST   | `/api/auth/refresh`         | -         | New token pair. Body: `{"refresh_token": "..."}`         | 200 + tokens            | 400, 401 |
-| POST   | `/api/auth/logout`          | -         | Revoke a refresh token. Body: `{"refresh_token": "..."}` | 204                     | 400      |
+| POST   | `/api/auth/login`           | -         | Log in. Body: `{"email": "...", "password": "..."}`      | 200 + access token and cookie | 400, 401 |
+| POST   | `/api/auth/refresh`         | -         | New tokens. Refresh cookie + `X-Quotes-Auth` header      | 200, or 204 with no cookie | 400, 401 |
+| POST   | `/api/auth/logout`          | -         | Revoke the refresh token. Refresh cookie + `X-Quotes-Auth` header | 204 | 400      |
 | GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
@@ -199,16 +199,20 @@ header is the number of matching quotes across all pages, without soft-deleted o
 
 ### Authentication
 
-`POST /api/auth/login` returns an OAuth 2 style token response:
+`POST /api/auth/login` returns the access token in the body:
 
 ```json
-{ "access_token": "eyJ...", "refresh_token": "...", "expires_in": 900 }
+{ "access_token": "eyJ...", "expires_in": 900 }
 ```
+
+The refresh token is set in the `quotes_refresh` cookie, never in the body, so page scripts can't read it. The cookie is
+`HttpOnly`, `Secure`, `SameSite=Strict`, limited to `Path=/api/auth` and lasts as long as the token. Refresh and logout
+also need an `X-Quotes-Auth` header (any value) as extra CSRF protection.
 
 Send the access token on POST and DELETE: `Authorization: Bearer <access_token>`.
 An Entra access token works in the same header.
 Wrong email and wrong password both return the same `401`. When the access token
-expires, trade the refresh token for a new pair at `POST /api/auth/refresh`.
+expires, trade the refresh cookie for new tokens at `POST /api/auth/refresh`.
 
 | Request                       | Response                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------- |
@@ -262,10 +266,11 @@ warn: QuotesApi.Auth.RefreshTokenService[0]
 
 | Refresh request                              | Response |
 | -------------------------------------------- | -------- |
-| Valid, active token                          | `200` + new `access_token` and `refresh_token` |
-| Unknown, expired or logged-out token         | `401`    |
+| Valid, active token                          | `200` + new `access_token` and cookie |
+| Unknown, expired or logged-out token         | `401`, cookie cleared |
 | Already-rotated token (reuse)                | `401`, whole family revoked, `SECURITY` warning logged |
-| Missing `refresh_token`                      | `400`    |
+| No cookie                                    | `204`    |
+| No `X-Quotes-Auth` header                    | `400`    |
 
 Invalid and reuse both return a plain `401`, so the caller can't tell why it
 failed. Logout returns `204` even for an unknown token, so it can be repeated
@@ -273,9 +278,11 @@ safely and doesn't reveal which tokens exist.
 
 **Known limits (what would break this):**
 
-- Two refreshes sent at the same moment with the same token can both pass the
-  checks, or the second can look like reuse and log the user out. A database
-  concurrency check or a short grace period would fix it.
+- A page reload in the middle of a refresh can lose the new cookie, and the next refresh then looks like reuse. The web
+  app holds a Web Lock so that its own tabs never send one token twice.
+- Two refreshes sent at the same moment with the same token: a concurrency check
+  lets only one win, and the other is treated as reuse, which logs the user out. A
+  short grace period would fix it.
 - Access tokens stay valid for up to 15 minutes after logout or family
   revocation, because they are stateless JWTs.
 - The `RefreshTokens` table grows forever; expired rows need a cleanup job.
@@ -549,7 +556,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token is sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -633,10 +640,14 @@ src/QuotesApi/
 ├── Extensions/ResilienceOptions.cs    # "Resilience" config section (retry, breaker, timeouts)
 ├── Extensions/ResilienceOptionsValidator.cs # "Resilience" startup rules: positive values, AttemptTimeout < TotalTimeout
 ├── Models/Quote.cs                    # database entity
+├── Models/Collection.cs               # aggregate that guards its own rules; CollectionItem is its value object
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
 ├── Dtos/QuoteDtos.cs
-├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse / RefreshRequest (snake_case JSON)
+├── Repositories/                      # hide EF Core from the endpoints
+├── Middleware/GlobalExceptionHandler.cs # exceptions to ProblemDetails
+├── Time/                              # IClock and SystemClock
+├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse (snake_case JSON)
 ├── Auth/JwtOptions.cs                 # "Jwt" config section + key check
 ├── Auth/JwtOptionsValidator.cs        # "Jwt" startup rules (IValidateOptions), reports every failure
 ├── Auth/EntraOptions.cs               # "Entra" config section; Authority/Issuer built from the tenant
@@ -658,7 +669,9 @@ src/QuotesApi/
 src/QuotesProxy/
 ├── Program.cs                         # startup: ManagedIdentityCredential, HttpClient, options checks
 ├── ProxyFunctions.cs                  # the six HTTP triggers and the token each one uses
-├── QuotesApiForwarder.cs              # gets the token, calls the API, maps failures to 502/504
+├── QuotesApiForwarder.cs              # gets the token, calls the API, passes the auth cookie, maps failures to 502/504
+├── QuotesApiClientExtensions.cs       # registers the HTTP client; it stores no cookies
+├── UpstreamToken.cs                   # which token a call sends: managed identity, signed-in user or none
 └── QuotesApiOptions.cs                # "QuotesApi" config section (BaseUrl, ClientId)
 tests/
 ├── Shared/FakeClock.cs                # the one FakeClock (IClock, settable UtcNow), linked into Unit + Integration
@@ -668,10 +681,10 @@ tests/
 │   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
-│   ├── Proxy/                         # the proxy Function: allowed routes, which token is sent, 502/504
+│   ├── Proxy/                         # the proxy Function: allowed routes, which token and cookie are sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
-│   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, migrations test
+│   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, AuthCookie, migrations test
 │   ├── Auth/                          # Entra path, 401/403, policies, refresh-token endpoints, EndpointPolicyGuardTests
 │   ├── Behavior/                      # cancellation, clock-stamped data
 │   ├── QuotesEndpointsTests.cs, AuthEndpointsTests.cs, CollectionsEndpointsTests.cs, IsolationTests.cs, TracingTests.cs, HealthEndpointTests.cs

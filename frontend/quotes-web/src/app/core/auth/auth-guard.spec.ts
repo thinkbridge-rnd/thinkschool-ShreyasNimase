@@ -8,6 +8,7 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
+import { Observable, firstValueFrom } from 'rxjs';
 
 import { Auth } from './auth';
 import { authGuard } from './auth-guard';
@@ -34,13 +35,22 @@ describe('authGuard', () => {
     TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
     http
       .expectOne('/api/auth/login')
-      .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
+      .flush({ access_token: 'a', expires_in: 900 });
 
     expect(runGuard('/quotes/new')).toBe(true);
   });
 
-  it('authGuard_signedOut_redirectsToLoginWithReturnUrl', () => {
-    const result = runGuard('/quotes/new');
+  it('authGuard_sessionRestored_allowsNavigation', async () => {
+    const result = firstValueFrom(runGuard('/quotes/new') as Observable<boolean | UrlTree>);
+    http.expectOne('/api/auth/refresh').flush({ access_token: 'a', expires_in: 900 });
+
+    expect(await result).toBe(true);
+  });
+
+  it('authGuard_noSession_redirectsToLoginWithReturnUrl', async () => {
+    const pending = firstValueFrom(runGuard('/quotes/new') as Observable<boolean | UrlTree>);
+    http.expectOne('/api/auth/refresh').flush(null, { status: 204, statusText: 'No Content' });
+    const result = await pending;
 
     expect(result).toBeInstanceOf(UrlTree);
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe(

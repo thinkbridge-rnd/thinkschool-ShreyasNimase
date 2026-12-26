@@ -42,7 +42,7 @@ describe('QuoteHero', () => {
     TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
     http
       .expectOne('/api/auth/login')
-      .flush({ access_token: 'access', refresh_token: 'refresh', expires_in: 900 });
+      .flush({ access_token: 'access', expires_in: 900 });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const emitted = vi.fn();
     fixture.componentInstance.signInRequired.subscribe(emitted);

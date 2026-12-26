@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Data;
 using QuotesApi.Dtos;
 
@@ -105,7 +106,7 @@ public class AuthTests
         var root = json.RootElement;
         var accessToken = root.GetProperty("access_token").GetString();
         Assert.False(string.IsNullOrEmpty(accessToken));
-        Assert.False(string.IsNullOrEmpty(root.GetProperty("refresh_token").GetString()));
+        Assert.False(string.IsNullOrEmpty(AuthCookie.ReadToken(login)));
         Assert.Equal(15 * 60, root.GetProperty("expires_in").GetInt32());
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

@@ -25,7 +25,7 @@ describe('authInterceptor', () => {
   afterEach(() => http.verify());
 
   function pair(n: number) {
-    return { access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 900 };
+    return { access_token: `access-${n}`, expires_in: 900 };
   }
 
   function signIn(): void {

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Auth;
 using QuotesApi.Data;
 using QuotesApi.Dtos;
@@ -111,7 +112,7 @@ public class RefreshTokenEndpointTests
         var client = factory.CreateClient();
         var (_, r1) = await LoginAsync(client);
 
-        var logout = await client.PostAsJsonAsync("/api/auth/logout", new RefreshRequest(r1));
+        var logout = await AuthCookie.LogoutAsync(client, r1);
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
 
         var refresh = await RefreshAsync(client, r1);
@@ -138,23 +139,34 @@ public class RefreshTokenEndpointTests
     }
 
     [Fact]
-    public async Task Refresh_UnknownToken_Returns401()
+    public async Task Refresh_UnknownToken_Returns401AndClearsCookie()
     {
         await using var factory = TestAuth.CreateFactory();
 
         var response = await RefreshAsync(factory.CreateClient(), "not-a-real-token");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(AuthCookie.ReadToken(response));
     }
 
     [Fact]
-    public async Task Refresh_MissingToken_Returns400()
+    public async Task Refresh_NoCookie_Returns204()
     {
         await using var factory = TestAuth.CreateFactory();
 
         var response = await RefreshAsync(factory.CreateClient(), null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_NoCookie_Returns204()
+    {
+        await using var factory = TestAuth.CreateFactory();
+
+        var response = await AuthCookie.LogoutAsync(factory.CreateClient(), null);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     private static async Task<(string Access, string Refresh)> LoginAsync(HttpClient client)
@@ -165,12 +177,11 @@ public class RefreshTokenEndpointTests
     }
 
     private static Task<HttpResponseMessage> RefreshAsync(HttpClient client, string? refreshToken) =>
-        client.PostAsJsonAsync("/api/auth/refresh", new RefreshRequest(refreshToken));
+        AuthCookie.RefreshAsync(client, refreshToken);
 
     private static async Task<(string Access, string Refresh)> ReadPairAsync(HttpResponseMessage response)
     {
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var root = json.RootElement;
-        return (root.GetProperty("access_token").GetString()!, root.GetProperty("refresh_token").GetString()!);
+        return (json.RootElement.GetProperty("access_token").GetString()!, AuthCookie.ReadToken(response));
     }
 }

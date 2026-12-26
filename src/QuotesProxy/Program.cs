@@ -3,7 +3,6 @@ using Azure.Identity;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using QuotesProxy;
 
 var builder = FunctionsApplication.CreateBuilder(args);
@@ -18,10 +17,6 @@ builder.Services.AddOptions<QuotesApiOptions>()
 builder.Services.AddSingleton<TokenCredential>(
     new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned));
 
-builder.Services.AddHttpClient<QuotesApiForwarder>((sp, client) =>
-{
-    client.BaseAddress = sp.GetRequiredService<IOptions<QuotesApiOptions>>().Value.BaseUrl;
-    client.Timeout = TimeSpan.FromSeconds(30);   // below the 45 s limit Static Web Apps puts on API calls
-});
+builder.Services.AddQuotesApiClient();
 
 builder.Build().Run();

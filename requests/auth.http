@@ -9,7 +9,7 @@
 @email = admin@quotes.local
 @password = <the SeedUser:Password from your user-secrets>
 
-### Login: returns access_token (15 min), refresh_token (7 days), expires_in (seconds)
+### Login: returns access_token (15 min) and expires_in, and sets the refresh cookie (7 days)
 # @name login
 POST {{host}}/api/auth/login
 Content-Type: application/json
@@ -21,32 +21,23 @@ Content-Type: application/json
 
 ###
 @accessToken = {{login.response.body.$.access_token}}
-@refreshToken = {{login.response.body.$.refresh_token}}
+# Paste the value from the login response's Set-Cookie header. Never commit a real one.
+@refreshToken = <quotes_refresh value>
 
-### Refresh: single use. The old refresh token stops working; a new pair comes back.
-# @name refresh
+### Refresh: single use. The old cookie stops working; a new one comes back.
 POST {{host}}/api/auth/refresh
-Content-Type: application/json
+Cookie: quotes_refresh={{refreshToken}}
+X-Quotes-Auth: 1
 
-{
-  "refresh_token": "{{refreshToken}}"
-}
-
-### Refresh again with the SAME (now replaced) token: 401, and the whole token family is revoked.
+### Refresh again with the SAME (now replaced) cookie: 401, and the whole token family is revoked.
 POST {{host}}/api/auth/refresh
-Content-Type: application/json
+Cookie: quotes_refresh={{refreshToken}}
+X-Quotes-Auth: 1
 
-{
-  "refresh_token": "{{refreshToken}}"
-}
-
-### Logout: revokes the refresh token chain
+### Logout: revokes the refresh token and clears the cookie
 POST {{host}}/api/auth/logout
-Content-Type: application/json
-
-{
-  "refresh_token": "{{refreshToken}}"
-}
+Cookie: quotes_refresh={{refreshToken}}
+X-Quotes-Auth: 1
 
 ### Bad login (wrong password): 401
 POST {{host}}/api/auth/login
@@ -57,8 +48,5 @@ Content-Type: application/json
   "password": "definitely-wrong"
 }
 
-### Missing refresh token: 400
+### Missing X-Quotes-Auth header: 400
 POST {{host}}/api/auth/refresh
-Content-Type: application/json
-
-{}

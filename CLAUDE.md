@@ -7,19 +7,20 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - Week 3 adds an Angular 21 frontend in `frontend/quotes-web/` that consumes this API. The "Frontend (Angular)" section below applies there; the C# sections apply to the API.
 - ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
 - Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
-- Auth: self-issued HS256 JWT with rotating refresh tokens, plus Entra ID as a second issuer.
+- Auth: self-issued HS256 JWT with rotating refresh tokens (in an `HttpOnly` cookie), plus Entra ID as a second issuer.
 - Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
-- Deployed to Azure Container Apps with `azd`. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
+- The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
 - This is a learning repo (ThinkSchool, built piece by piece). Mentor-review material lives in `submissions/`.
 - Layout:
   - `src/QuotesApi` API production code
+  - `src/QuotesProxy` Azure Function between the Static Web App and the API
   - `frontend/quotes-web/` Angular app
   - `tests/` tests (`Domain`, `Unit`, `Integration`, `E2E`, plus `Shared/` helpers)
   - `docs/` documentation and ADRs (`docs/adr/`)
   - `requests/` `.http` files
   - `infra/`, `azure.yaml` Bicep and `azd` config
   - `ops/` local trace dashboard compose file
-  - `.github/workflows/` CI
+  - `.github/workflows/` CI and the web deploy
   - `submissions/` exercise evidence, frozen. It has its own `Directory.Build.props` that opts out of the build rules. Don't edit it unless I ask.
 
 ## Commands
@@ -52,6 +53,7 @@ npm start
 
 - On Windows, run `npm test` from a path with an uppercase drive letter (`C:\...`). With `c:\...` every suite fails with "Vitest failed to find the runner". Don't pass a glob to `--include`.
 - A build run while `npm start` is running can stall. Stop `npm start` first, or build with `NG_BUILD_CACHE=0` and a separate `--output-path`. Don't kill the user's dev server.
+- A running `dotnet run` locks `QuotesApi.exe` and fails the .NET build (MSB3021). Ask me to stop it, or build and test a copy of the repo. A `--no-build` test run after a failed build tests the old code, so don't count it.
 
 ## How to work
 
@@ -86,6 +88,7 @@ npm start
 - Mutate aggregates only through the aggregate root (e.g. `collection.AddItem(quoteId, clock.UtcNow)`), never by touching child collections directly.
 - Aggregates enforce their own invariants. They throw `DomainException` (or return a domain error, as `Quote` does) when broken. `GlobalExceptionHandler` turns `DomainException` into a 400 `ProblemDetails`, or a 400 `ValidationProblemDetails` when it carries a `Field` (bad input, like the collection name). `QuoteResult` carries a `Field` the same way.
 - Value objects are immutable (`CollectionItem` is a record).
+- Paged lists need a stable order set in the query before `Skip`/`Take`. `GET /api/quotes` sorts by `Id` descending (newest first).
 - Repositories hide EF Core from the domain. Endpoints don't use `DbContext` directly.
 - Errors return `ProblemDetails`; validation errors return `ValidationProblemDetails` (`Results.ValidationProblem`). Never return raw exception messages.
 
@@ -112,6 +115,8 @@ npm start
 - Authorization uses policies, not hardcoded roles. Policy names and scopes are constants in `Auth/Policies.cs`: `can-write-quotes`, `can-delete-own-quote`, `can-edit-own-collection`, `can-read-own-collection`. Endpoints use the constants, not raw strings.
 - Secure by default: a fallback policy requires authentication on every endpoint. Anything public (like `/health`) must say `.AllowAnonymous()` explicitly. `EndpointPolicyGuardTests` guards this.
 - Never log passwords, tokens or personal data.
+- The refresh token travels only in the `quotes_refresh` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`), never in a response body. Refresh and logout require the `X-Quotes-Auth` header. Both names must match in the API, the proxy and the Angular app.
+- The proxy's HTTP client is shared by all users, so it must never store cookies (`UseCookies = false`).
 - Don't run commands that modify live Azure resources (`az ... create/set/delete`, `azd up`, `azd provision`, `azd deploy`, Key Vault writes) unless I explicitly ask. Show the command and wait. When I do ask, use the names from the lesson verbatim.
 
 ## Logging and observability
@@ -146,13 +151,14 @@ frontend/quotes-web/
 ├── proxy.conf.json          dev only: /api -> http://localhost:5011
 └── src/app/
     ├── app.ts, app.config.ts, app.routes.ts
-    ├── core/                app-wide singletons: auth/ (auth, auth-guard, return-url), interceptors/, errors/
+    ├── core/                app-wide singletons: auth/ (auth, auth-guard, auth-lock, return-url, token-email), interceptors/, errors/
     ├── shared/              reusable presentational pieces: ui/
     └── features/
         ├── auth/
         │   └── login/
         └── quotes/
-            ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts
+            ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts, added-ago.ts, parse-utc.ts
+            ├── quote-hero/          banner on the home page
             ├── quote-list/          /  (public, eager)
             ├── quote-detail/        /quotes/:quoteId (public, lazy)
             ├── quote-new/           /quotes/new (sign-in, lazy)
@@ -165,10 +171,11 @@ frontend/quotes-web/
 - Angular 21, standalone only (no NgModules), zoneless. Never add `zone.js`.
 - Pin the major version: use `@angular/cli@21`, not the latest. Commit `package-lock.json`.
 - State: `signal()` for state, `computed()` for derived values, `effect()` only for side effects outside Angular (title, storage, logging), never to copy one signal into another.
+- Store signals are private and exposed with `asReadonly()`. Components change state only through store methods.
 - Templates: `@if`, `@for` (with `track` on a stable id), `@switch`. No `*ngIf` / `*ngFor`.
 - Use `inject()`, not constructor injection.
 - TypeScript strict. No `any`, no `!` without a comment.
-- HTTP lives in services under `data/`, not in components. Cancel or ignore stale requests.
+- Feature HTTP lives in services under `data/`, auth calls in `core/auth/`, never in components. Cancel or ignore stale requests.
 - Follow the CLI file naming (`quote-list.ts`, no `.component` suffix).
 
 ### Routing
@@ -190,17 +197,20 @@ frontend/quotes-web/
 - Vitest (CLI default). Test behavior: computed values, state transitions, error mapping.
 - Use `HttpTestingController` for HTTP. Tests must not call the real API. Because they fake it, they can't catch a renamed route or field: check those against the real API.
 - Test security helpers directly with hostile values (`//evil.example`, `https://…`), not only through a caller. Test guards and route order with the real `routes` in `app.spec.ts`.
+- Tokens whose email matters come from `core/auth/fake-token.ts`; jsdom has no Web Locks, so stub `navigator.locks` to test the lock.
 - For accessibility, assert the full list of `aria-*` attributes on the rendered input, so a duplicate or stray attribute fails the test.
 
 ### Frontend security
 - Everything in the browser bundle is public: no secrets or keys, including in environment files.
-- Don't log tokens. Keep access tokens in memory, not `localStorage`, unless I decide otherwise.
+- Don't log tokens. Keep access tokens in memory, not `localStorage`, unless I decide otherwise. Browser code never sees the refresh token.
+- Login, refresh and logout go through `withAuthLock`: a refresh token sent twice revokes the session.
+- Changing the auth contract means deploying the API, proxy and site together. A push to `main` deploys only the proxy and site.
 - Day 17: browser code can't hold a managed identity. The token has to be obtained server side, so propose the design and wait before building it.
 
 ## Git and PRs
 
 - Never commit, push or open a PR unless I ask. I run git myself; stop at "files ready". When I do ask, don't add co-author trailers.
-- Don't commit directly to `main`. Use one branch per piece, named like `day13-piece1-signals-zoneless`.
+- Don't commit directly to `main`. Use one branch per piece, named like `day13-piece1-signals-zoneless`. Improvement work outside a lesson uses `feat/<name>` and no day scope in commit messages.
 - Never commit `node_modules/`, `dist/` or `.angular/`.
 - Week 3 work goes to the `thinkbridge-thinkschool` org so my mentor can open it.
 - Commit messages follow Conventional Commits with the day as scope: `feat(day7): ...`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.

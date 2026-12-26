@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 
 import { App } from './app';
+import { appConfig } from './app.config';
 import { routes } from './app.routes';
 import { Auth } from './core/auth/auth';
 import { QuotesStore } from './features/quotes/data/quotes-store';
@@ -31,8 +32,16 @@ describe('App', () => {
     TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/auth/login')
-      .flush({ access_token: 'a', refresh_token: 'r', expires_in: 900 });
+      .flush({ access_token: 'a', expires_in: 900 });
   }
+
+  it('appConfig_onStartup_asksTheApiToRestoreTheSession', () => {
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    });
+
+    TestBed.inject(HttpTestingController).expectOne('/api/auth/refresh');
+  });
 
   it('route_quotes_showsTheQuoteListWithoutSigningIn', async () => {
     configure();
@@ -92,7 +101,16 @@ describe('App', () => {
 
   it('route_newQuoteSignedOut_endsOnLoginWithReturnUrlAndNoForm', async () => {
     configure();
-    const el = await visit('/quotes/new');
+    const fixture = TestBed.createComponent(App);
+    const el = fixture.nativeElement as HTMLElement;
+    const navigation = TestBed.inject(Router).navigateByUrl('/quotes/new');
+    await vi.waitFor(() =>
+      TestBed.inject(HttpTestingController)
+        .expectOne('/api/auth/refresh')
+        .flush(null, { status: 204, statusText: 'No Content' }),
+    );
+    await navigation;
+    await fixture.whenStable();
 
     expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Fquotes%2Fnew');
     expect(el.querySelector('app-login')).not.toBeNull();

@@ -17,7 +17,7 @@
         [attr.aria-describedby]="describedBy('author')"
       />
       @if (showError('author')) {
-        <p id="quote-author-error" class="error">Error: {{ errorText('author') }}</p>
+        <p id="quote-author-error" class="error">{{ errorText('author') }}</p>
       }
       <p id="quote-author-count" class="count">
         {{ authorLength() }} / {{ maxAuthor }}<span class="visually-hidden"> characters</span>
@@ -38,7 +38,7 @@
         [attr.aria-describedby]="describedBy('text')"
       ></textarea>
       @if (showError('text')) {
-        <p id="quote-text-error" class="error">Error: {{ errorText('text') }}</p>
+        <p id="quote-text-error" class="error">{{ errorText('text') }}</p>
       }
       <p id="quote-text-count" class="count">
         {{ textLength() }} / {{ maxText }}<span class="visually-hidden"> characters</span>
