@@ -14,6 +14,10 @@ public sealed class QuotesApiForwarder(HttpClient http, TokenCredential credenti
     public const string UserTokenHeader = "X-User-Token";
     private const string _totalCountHeader = "X-Total-Count";
 
+    // Both must match the API.
+    private const string _refreshCookie = "quotes_refresh";
+    private const string _csrfHeader = "X-Quotes-Auth";
+
     public async Task<IActionResult> ForwardAsync(
         HttpRequest request, string path, UpstreamToken token, CancellationToken ct)
     {
@@ -24,6 +28,8 @@ public sealed class QuotesApiForwarder(HttpClient http, TokenCredential credenti
             upstream.Headers.Authorization = await GetAuthorizationAsync(request, token, ct);
             if (HttpMethods.IsPost(request.Method))
                 upstream.Content = CreateBody(request);
+            if (path.StartsWith("/api/auth/", StringComparison.Ordinal))
+                CopyAuthHeaders(request, upstream);
 
             using var response = await http.SendAsync(upstream, ct);
             return await ToResultAsync(request.HttpContext.Response, response, ct);
@@ -69,11 +75,22 @@ public sealed class QuotesApiForwarder(HttpClient http, TokenCredential credenti
         return body;
     }
 
+    // Only our cookie is forwarded, never the Static Web Apps ones.
+    private static void CopyAuthHeaders(HttpRequest request, HttpRequestMessage upstream)
+    {
+        if (request.Cookies[_refreshCookie] is { } token)
+            upstream.Headers.Add("Cookie", $"{_refreshCookie}={Uri.EscapeDataString(token)}");
+        if (request.Headers.TryGetValue(_csrfHeader, out var csrf))
+            upstream.Headers.Add(_csrfHeader, csrf.ToString());
+    }
+
     private static async Task<ContentResult> ToResultAsync(
         HttpResponse target, HttpResponseMessage response, CancellationToken ct)
     {
         if (response.Headers.TryGetValues(_totalCountHeader, out var total))
             target.Headers[_totalCountHeader] = total.ToArray();
+        if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
+            target.Headers.Append("Set-Cookie", cookies.ToArray());
 
         var body = await response.Content.ReadAsStringAsync(ct);
         return new ContentResult

@@ -9,6 +9,8 @@ public sealed class RecordingHandler(Func<HttpResponseMessage> respond) : HttpMe
     public string? Authorization { get; private set; }
     public string? Body { get; private set; }
     public string? ContentType { get; private set; }
+    public string? Cookie { get; private set; }
+    public string? CsrfHeader { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -16,6 +18,8 @@ public sealed class RecordingHandler(Func<HttpResponseMessage> respond) : HttpMe
         Method = request.Method;
         Uri = request.RequestUri;
         Authorization = request.Headers.Authorization?.ToString();
+        Cookie = request.Headers.TryGetValues("Cookie", out var cookies) ? string.Join("; ", cookies) : null;
+        CsrfHeader = request.Headers.TryGetValues("X-Quotes-Auth", out var csrf) ? string.Join(",", csrf) : null;
         ContentType = request.Content?.Headers.ContentType?.ToString();
         Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         return respond();

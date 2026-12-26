@@ -45,7 +45,7 @@ describe('Login', () => {
     await harness.fixture.whenStable();
   }
 
-  const tokens = { access_token: 'a', refresh_token: 'r', expires_in: 900 };
+  const tokens = { access_token: 'a', expires_in: 900 };
 
   it('togglePassword_clicked_showsThenHidesThePassword', async () => {
     await visit('/login');

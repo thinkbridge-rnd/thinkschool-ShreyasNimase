@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -60,8 +59,9 @@ public abstract class TracingTests
         var traceId = ActivityTraceId.CreateRandom();
 
         // Act
-        var response = await client.SendAsync(
-            Traced(HttpMethod.Post, "/api/auth/refresh", traceId, JsonContent.Create(new RefreshRequest(refreshToken))));
+        var request = AuthCookie.Request("refresh", refreshToken);
+        AddTraceparent(request, traceId);
+        var response = await client.SendAsync(request);
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -205,13 +205,17 @@ public abstract class TracingTests
             s.ConfigureOpenTelemetryTracerProvider(t => t.AddInMemoryExporter(spans))));
 
     private static HttpRequestMessage Traced(HttpMethod method, string url, ActivityTraceId traceId,
-        HttpContent? content = null, ActivitySpanId? parentSpanId = null)
+        ActivitySpanId? parentSpanId = null)
     {
-        var request = new HttpRequestMessage(method, url) { Content = content };
-        // 01 = sampled; with 00 the default ParentBased sampler would drop the whole trace.
-        request.Headers.Add("traceparent", $"00-{traceId}-{parentSpanId ?? ActivitySpanId.CreateRandom()}-01");
+        var request = new HttpRequestMessage(method, url);
+        AddTraceparent(request, traceId, parentSpanId);
         return request;
     }
+
+    // 01 = sampled; with 00 the default ParentBased sampler would drop the whole trace.
+    private static void AddTraceparent(HttpRequestMessage request, ActivityTraceId traceId,
+        ActivitySpanId? parentSpanId = null) =>
+        request.Headers.Add("traceparent", $"00-{traceId}-{parentSpanId ?? ActivitySpanId.CreateRandom()}-01");
 
     // The server span stops just after the client has its response, so wait for it.
     private static async Task<Activity[]> WaitForTraceAsync(SpanList spans, ActivityTraceId traceId)
@@ -259,8 +263,7 @@ public abstract class TracingTests
     private static async Task<string> LoginForRefreshTokenAsync(HttpClient client)
     {
         var login = await QuotesApiFactory.LoginAsync(client, _email, _password);
-        using var json = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
-        return json.RootElement.GetProperty("refresh_token").GetString()!;
+        return AuthCookie.ReadToken(login);
     }
 
     // The exporter writes from server threads while the test reads, so both sides take the lock.

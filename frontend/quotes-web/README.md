@@ -45,7 +45,7 @@ The two `GET` calls are anonymous. `POST` needs a signed-in user (see "Adding a 
 | --- | --- | --- |
 | `GET /api/quotes?page=1&size=12&search=love` | The list and search | A bare array of `{ id, author, text, createdAtUtc }`, ordered by `id`, newest first. `search` is left out when empty, and is at most 100 characters. `page` must be 1 or more and `size` 1 to 100, otherwise 400. The `X-Total-Count` header is the number of matches. |
 | `GET /api/quotes/{id}` | The detail | One `{ id, author, text, createdAtUtc }`. A missing or soft-deleted quote is a 404 with a `ProblemDetails` body (401 and 403 too). |
-| `POST /api/auth/login`, `refresh`, `logout` | Sign in and out | Login takes `{ email, password }`; login and refresh return `{ access_token, refresh_token, expires_in }`. |
+| `POST /api/auth/login`, `refresh`, `logout` | Sign in and out | Login takes `{ email, password }`; login and refresh return `{ access_token, expires_in }` and set the refresh token as an `HttpOnly` cookie. `refresh` and `logout` need that cookie and an `X-Quotes-Auth` header; `refresh` answers 204 when there is no cookie. |
 | `POST /api/quotes` | The form | Body `{ author, text }`, each 1 to 200 and 1 to 1000 characters after trimming. 201 with the saved quote. 400 has `errors.author` or `errors.text` (first failing field only). 401 without a valid token, 403 without `quotes.write`. |
 
 The `Quote` interface in `src/app/features/quotes/data/quote.model.ts` mirrors `QuoteResponse` in `src/QuotesApi/Dtos/QuoteDtos.cs`. TypeScript cannot check the real JSON, so a change to that DTO breaks the app at runtime, not at compile time.
@@ -70,10 +70,12 @@ The guard (`core/auth/auth-guard.ts`) sends a signed-out visitor to `/login?retu
 
 Anyone can browse and search. **Add Your Quote** in the home page banner is shown to everyone. Signed in, it opens `/quotes/new`. Signed out, it shows a "Log in required to add a quote." toast and stays on the list. Opening `/quotes/new` directly while signed out goes to `/login`, which says "Please log in to create a quote." and, after signing in (with the seed user from the root README), lands on the form. Opening the login page any other way shows no message.
 
-- The access and refresh tokens are kept in memory only, so reloading the page signs you out.
+- You stay signed in after a reload, for up to 7 days after the last refresh. The access token is kept in memory; the refresh token is in an `HttpOnly` cookie that scripts can't read. On startup the app calls `refresh` once. Public pages don't wait for it, so the header can show **Login** for a moment; protected pages do wait.
+- Login, refresh and logout use a Web Lock, so two tabs never send one refresh token at the same time.
+- Limits: reloading in the middle of a refresh can sign you out, and another open tab keeps its access token for up to 15 minutes after logout.
 - When the access token expires (15 minutes), the next request gets a 401, the app refreshes once and retries. Concurrent requests share one refresh, because each refresh token works only once.
 - Signed-in quote requests carry the token in `Authorization` and in `X-User-Token`. Static Web Apps replaces `Authorization`, so the Function reads `X-User-Token`; the API reads only `Authorization`.
-- **Logout** clears the tokens, revokes the refresh token on the API and shows a "Logged out successfully" toast.
+- **Logout** clears the access token and the cookie, revokes the refresh token on the API and shows a "Logged out successfully" toast.
 
 ## What it does
 
@@ -105,7 +107,7 @@ src/app/
 ├── features/auth/
 │   └── login/         the /login page
 ├── core/
-│   ├── auth/          session tokens in memory, authGuard, safeReturnUrl
+│   ├── auth/          session (access token in memory), authGuard, safeReturnUrl
 │   ├── errors/        AppError and the HttpErrorResponse mapper
 │   └── interceptors/  error mapping, token on /api/ requests, GET retry
 └── features/quotes/

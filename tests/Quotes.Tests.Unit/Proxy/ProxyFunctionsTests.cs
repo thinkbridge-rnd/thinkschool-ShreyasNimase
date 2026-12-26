@@ -6,6 +6,7 @@ using Azure.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Quotes.Tests.Unit.TestDoubles;
@@ -147,6 +148,93 @@ public class ProxyFunctionsTests
         handler.Uri!.AbsolutePath.Should().Be($"/api/auth/{action}");
         handler.Body.Should().Be("{}");
         result.Should().BeOfType<ContentResult>().Which.StatusCode.Should().Be(204);
+    }
+
+    [Theory]
+    [InlineData("login")]
+    [InlineData("refresh")]
+    [InlineData("logout")]
+    public async Task AuthCalls_WithCookies_ForwardOnlyTheRefreshCookieAndCsrfHeader(string action)
+    {
+        // Arrange
+        var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.NoContent));
+        var functions = Build(handler, _ => throw new InvalidOperationException("identity must not be used"));
+        var request = Request("POST", body: "{}");
+        request.Headers.Cookie = "StaticWebAppsAuthCookie=swa; quotes_refresh=ab%2Bc%2F%3D";
+        request.Headers["X-Quotes-Auth"] = "1";
+
+        // Act
+        _ = action switch
+        {
+            "login" => await functions.Login(request, CancellationToken.None),
+            "refresh" => await functions.Refresh(request, CancellationToken.None),
+            _ => await functions.Logout(request, CancellationToken.None),
+        };
+
+        // Assert
+        handler.Cookie.Should().Be("quotes_refresh=ab%2Bc%2F%3D");
+        handler.CsrfHeader.Should().Be("1");
+    }
+
+    [Fact]
+    public async Task Refresh_ApiSetsCookie_ReturnsItToTheBrowser()
+    {
+        // Arrange
+        const string cookie = "quotes_refresh=new; path=/api/auth; secure; samesite=strict; httponly";
+        var handler = new RecordingHandler(() =>
+        {
+            var response = Json(HttpStatusCode.OK, "{}");
+            response.Headers.Add("Set-Cookie", cookie);
+            return response;
+        });
+        var functions = Build(handler, _ => throw new InvalidOperationException("identity must not be used"));
+        var request = Request("POST", body: "{}");
+
+        // Act
+        await functions.Refresh(request, CancellationToken.None);
+
+        // Assert
+        request.HttpContext.Response.Headers.SetCookie.ToArray().Should().Equal(cookie);
+    }
+
+    [Fact]
+    public async Task ListQuotes_WithCookies_ForwardsNeitherCookieNorCsrfHeader()
+    {
+        // Arrange
+        var handler = new RecordingHandler(() => Json(HttpStatusCode.OK, "[]"));
+        var functions = Build(handler, _ => "identity-token");
+        var request = Request("GET");
+        request.Headers.Cookie = "quotes_refresh=secret";
+        request.Headers["X-Quotes-Auth"] = "1";
+
+        // Act
+        await functions.ListQuotes(request, CancellationToken.None);
+
+        // Assert
+        handler.Cookie.Should().BeNull();
+        handler.CsrfHeader.Should().BeNull();
+    }
+
+    [Fact]
+    public void AddQuotesApiClient_PrimaryHandler_DoesNotStoreCookies()
+    {
+        // Arrange
+        using var services = new ServiceCollection().AddQuotesApiClient().BuildServiceProvider();
+
+        // Act
+        var handler = services.GetRequiredService<IHttpMessageHandlerFactory>()
+            .CreateHandler(nameof(QuotesApiForwarder));
+        while (handler is DelegatingHandler { InnerHandler: { } inner })
+            handler = inner;
+
+        // Assert
+        var cookies = handler switch
+        {
+            SocketsHttpHandler sockets => sockets.UseCookies,
+            HttpClientHandler client => client.UseCookies,
+            _ => throw new InvalidOperationException($"Unexpected handler {handler.GetType()}"),
+        };
+        cookies.Should().BeFalse();
     }
 
     [Fact]

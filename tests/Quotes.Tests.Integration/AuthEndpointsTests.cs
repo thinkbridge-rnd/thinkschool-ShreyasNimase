@@ -15,7 +15,7 @@ public abstract class AuthEndpointsTests
     private const string _password = "right-pw";
 
     [Fact]
-    public async Task Login_ValidCredentials_Returns200WithTokenPair()
+    public async Task Login_ValidCredentials_ReturnsAccessTokenAndRefreshCookie()
     {
         await using var factory = CreateFactory();
         await factory.CreateUserAsync(_email, _password);
@@ -24,9 +24,12 @@ public abstract class AuthEndpointsTests
         var response = await QuotesApiFactory.LoginAsync(client, _email, _password);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var (access, refresh) = await ReadPairAsync(response);
-        access.Should().NotBeNullOrWhiteSpace();
-        refresh.Should().NotBeNullOrWhiteSpace();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("access_token").GetString().Should().NotBeNullOrWhiteSpace();
+        json.RootElement.TryGetProperty("refresh_token", out _).Should().BeFalse();
+        AuthCookie.ReadToken(response).Should().NotBeNullOrWhiteSpace();
+        AuthCookie.SetCookie(response).ToLowerInvariant().Split("; ").Should()
+            .Contain(["httponly", "secure", "samesite=strict", "path=/api/auth", "max-age=604800"]);
     }
 
     [Fact]
@@ -65,24 +68,35 @@ public abstract class AuthEndpointsTests
         await using var factory = CreateFactory();
         await factory.CreateUserAsync(_email, _password);
         var client = factory.CreateClient();
-        var (_, r1) = await ReadPairAsync(await QuotesApiFactory.LoginAsync(client, _email, _password));
+        var r1 = AuthCookie.ReadToken(await QuotesApiFactory.LoginAsync(client, _email, _password));
 
-        var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshRequest(r1));
+        var refresh = await AuthCookie.RefreshAsync(client, r1);
         refresh.StatusCode.Should().Be(HttpStatusCode.OK);
-        var (_, r2) = await ReadPairAsync(refresh);
+        var r2 = AuthCookie.ReadToken(refresh);
         r2.Should().NotBe(r1);
 
-        var logout = await client.PostAsJsonAsync("/api/auth/logout", new RefreshRequest(r2));
+        var logout = await AuthCookie.LogoutAsync(client, r2);
         logout.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        AuthCookie.ReadToken(logout).Should().BeEmpty();
 
-        var afterLogout = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshRequest(r2));
+        var afterLogout = await AuthCookie.RefreshAsync(client, r2);
         afterLogout.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    private static async Task<(string Access, string Refresh)> ReadPairAsync(HttpResponseMessage response)
+    [Theory]
+    [InlineData("refresh")]
+    [InlineData("logout")]
+    public async Task CookieEndpoint_MissingCsrfHeader_Returns400AndKeepsTokenActive(string action)
     {
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var root = json.RootElement;
-        return (root.GetProperty("access_token").GetString()!, root.GetProperty("refresh_token").GetString()!);
+        await using var factory = CreateFactory();
+        await factory.CreateUserAsync(_email, _password);
+        var client = factory.CreateClient();
+        var r1 = AuthCookie.ReadToken(await QuotesApiFactory.LoginAsync(client, _email, _password));
+
+        var response = await client.SendAsync(AuthCookie.Request(action, r1, csrfHeader: false));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (await AuthCookie.RefreshAsync(client, r1)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using QuotesApi.Auth;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
@@ -11,12 +12,18 @@ public static class AuthEndpoints
     // Verified against for unknown emails so response time doesn't reveal which emails exist.
     private static readonly string _dummyHash = BCrypt.Net.BCrypt.HashPassword("dummy-password-for-timing");
 
+    private const string RefreshCookie = "quotes_refresh";
+
+    // The proxy and the Angular app must send the same name.
+    private const string CsrfHeader = "X-Quotes-Auth";
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/auth").AllowAnonymous();
 
-        group.MapPost("/login", async (LoginRequest request, IUserRepository users,
-            IRefreshTokenService refreshTokens, IClock clock, CancellationToken ct) =>
+        group.MapPost("/login", async (LoginRequest request, HttpContext http, IUserRepository users,
+            IRefreshTokenService refreshTokens, IOptionsSnapshot<JwtOptions> jwt, IClock clock,
+            CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (string.IsNullOrWhiteSpace(request.Email)) errors["email"] = ["email is required."];
@@ -39,40 +46,61 @@ public static class AuthEndpoints
             await users.SaveChangesAsync(ct);
 
             var t = await refreshTokens.IssueAsync(user, Guid.NewGuid(), ct);
-            return Results.Ok(new LoginResponse(t.AccessToken, t.RefreshToken, t.ExpiresIn));
+            return SignedIn(http, t, jwt.Value.RefreshTokenLifetime);
         });
 
-        group.MapPost("/refresh", async (RefreshRequest request,
-            IRefreshTokenService refreshTokens, CancellationToken ct) =>
+        group.MapPost("/refresh", async (HttpContext http, IRefreshTokenService refreshTokens,
+            IOptionsSnapshot<JwtOptions> jwt, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(request.RefreshToken))
-                return MissingRefreshToken();
+            if (!http.Request.Headers.ContainsKey(CsrfHeader)) return MissingCsrfHeader();
 
-            var result = await refreshTokens.RotateAsync(request.RefreshToken, ct);
+            var token = http.Request.Cookies[RefreshCookie];
+            if (string.IsNullOrEmpty(token)) return Results.NoContent();
+
+            var result = await refreshTokens.RotateAsync(token, ct);
 
             // Invalid and ReuseDetected both give a plain 401: never tell the caller why.
-            return result.Status == RefreshStatus.Success
-                ? Results.Ok(new LoginResponse(result.Tokens!.AccessToken, result.Tokens.RefreshToken, result.Tokens.ExpiresIn))
-                : Results.Unauthorized();
+            if (result.Status != RefreshStatus.Success)
+            {
+                http.Response.Cookies.Delete(RefreshCookie, CookieSettings());
+                return Results.Unauthorized();
+            }
+
+            // Success always carries tokens.
+            return SignedIn(http, result.Tokens!, jwt.Value.RefreshTokenLifetime);
         });
 
-        group.MapPost("/logout", async (RefreshRequest request,
-            IRefreshTokenService refreshTokens, CancellationToken ct) =>
+        group.MapPost("/logout", async (HttpContext http, IRefreshTokenService refreshTokens,
+            CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(request.RefreshToken))
-                return MissingRefreshToken();
+            if (!http.Request.Headers.ContainsKey(CsrfHeader)) return MissingCsrfHeader();
 
             // 204 even for unknown tokens so it doesn't reveal which tokens exist.
-            await refreshTokens.RevokeAsync(request.RefreshToken, ct);
+            var token = http.Request.Cookies[RefreshCookie];
+            if (!string.IsNullOrEmpty(token)) await refreshTokens.RevokeAsync(token, ct);
+
+            http.Response.Cookies.Delete(RefreshCookie, CookieSettings());
             return Results.NoContent();
         });
 
         return app;
     }
 
-    private static IResult MissingRefreshToken() =>
-        Results.ValidationProblem(new Dictionary<string, string[]>
-        {
-            ["refresh_token"] = ["refresh_token is required."],
-        });
+    private static CookieOptions CookieSettings(TimeSpan? maxAge = null) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/api/auth",
+        MaxAge = maxAge,
+    };
+
+    private static IResult SignedIn(HttpContext http, TokenPair tokens, TimeSpan lifetime)
+    {
+        http.Response.Cookies.Append(RefreshCookie, tokens.RefreshToken, CookieSettings(lifetime));
+        return Results.Ok(new LoginResponse(tokens.AccessToken, tokens.ExpiresIn));
+    }
+
+    private static IResult MissingCsrfHeader() =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: $"The {CsrfHeader} header is required.");
 }
