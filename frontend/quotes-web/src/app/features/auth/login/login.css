@@ -3,6 +3,7 @@
   overflow: hidden;
   display: flex;
   justify-content: center;
+  align-items: center;
   box-sizing: border-box;
   min-height: 100%;
   padding: 2.5rem 1rem;
@@ -13,7 +14,7 @@
 .login::after {
   position: absolute;
   font-family: var(--font-quote);
-  font-size: 12rem;
+  font-size: clamp(6rem, 25vw, 12rem);
   line-height: 1;
   color: var(--color-accent);
   opacity: 0.07;
@@ -46,7 +47,7 @@
   overflow: hidden;
   box-sizing: border-box;
   width: 100%;
-  padding: 2rem 2rem 1.75rem;
+  padding: clamp(1.5rem, 7vw, 2rem) clamp(1.25rem, 7vw, 2rem) clamp(1.25rem, 6vw, 1.75rem);
   background: var(--color-surface);
   border-radius: 16px;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
