@@ -8,7 +8,7 @@ The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of
 from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list, a page for each quote and a page to add one) that calls it.
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
-- **Auth:** its own HS256 JWTs with single-use rotating refresh tokens and reuse detection, plus Microsoft Entra ID as a second token issuer.
+- **Auth:** its own HS256 JWTs with single-use rotating refresh tokens (kept in an `HttpOnly` cookie) and reuse detection, plus Microsoft Entra ID as a second token issuer.
   Claim-based and owner-only authorization policies, secure by default.
 - **Data:** EF Core on SQLite locally and SQL Server (Azure SQL) in Azure.
 - **Operations:** Serilog logs, OpenTelemetry traces, Application Insights, Polly resilience for the Entra metadata call, `GET /health`.
@@ -80,7 +80,7 @@ The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- 
 | [`infra/`](infra) | Bicep for Azure (used by `azd`) |
 | [`ops/`](ops) | Local operations files: the Aspire trace dashboard (`docker-compose.otel.yml`) |
 | [`requests/`](requests) | `.http` files for auth, quotes and collections |
-| [`docs/`](docs) | Testing strategy, observability, configuration, ADRs, WHY, the long-form API guide and log |
+| [`docs/`](docs) | Testing strategy, observability, configuration, ADRs, WHY, the long-form API guide |
 | [`submissions/`](submissions) | Exercise and mentor-review material, by day and piece (screenshots, scripts, KQL, SQL practice on a separate `QuotesDb`, notes) |
 | [`.github/`](.github) | GitHub Actions workflows |
 | `azure.yaml`, `.azure/` | `azd` service and environment config (`.azure/` is local and ignored by git) |
@@ -117,7 +117,7 @@ azd deploy      # pushes a new image to the existing app
 Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes API
 ```
 
-Pushing to `main` deploys the site and the Function. Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
+Pushing to `main` deploys the site and the Function, not the API. When the auth contract changes, deploy the API too. Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
 (checks: [`verification.md`](submissions/day17/piece1-swa-deploy/verification.md)).
 How it works, settings and limits: [`docs/quotes-api.md`](docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
 

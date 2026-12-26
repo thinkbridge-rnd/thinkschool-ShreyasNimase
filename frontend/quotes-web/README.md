@@ -107,7 +107,7 @@ src/app/
 ├── features/auth/
 │   └── login/         the /login page
 ├── core/
-│   ├── auth/          session (access token in memory), authGuard, safeReturnUrl
+│   ├── auth/          session (access token in memory), authGuard, auth lock, safeReturnUrl, email from the token
 │   ├── errors/        AppError and the HttpErrorResponse mapper
 │   └── interceptors/  error mapping, token on /api/ requests, GET retry
 └── features/quotes/
@@ -125,11 +125,11 @@ Colours and the two font stacks (`--font-body` for the interface, `--font-quote`
 
 ## Tests
 
-Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states and links, the store (loading once, paging, search, keeping state), the detail states (loading with a store preview, success, 404, other error, retry, a new id that replaces a pending one, bad ids, `parseQuoteId` and `parseUtc`), the banner, the "Added ... ago" text, the add-a-quote page and form, sign-in, the guard and `safeReturnUrl` (including hostile values), the routes in `app.spec.ts` (the public detail page, the signed-out redirect from `/quotes/new` and route order), the error mapper and the auth and retry interceptors.
+Vitest through `ng test`. They use `HttpTestingController`, so they never call the real API. They cover the API calls, the list states and links, the store (loading once, paging, search, keeping state), the detail states (loading with a store preview, success, 404, other error, retry, a new id that replaces a pending one, bad ids, `parseQuoteId` and `parseUtc`), the banner, the "Added ... ago" text, the add-a-quote page and form, sign-in, restoring the session, the auth lock, the guard and `safeReturnUrl` (including hostile values), the routes in `app.spec.ts` (the public detail page, the signed-out redirect from `/quotes/new` and route order), the error mapper and the auth and retry interceptors.
 
 ## Known limits
 
-- A reload signs you out, and a reload on `/quotes/new` lands on `/login` first. There is no registration.
+- **Login** can show for a moment after a reload, until the session is restored, and **Add Your Quote** pressed in that moment says to log in. There is no registration.
 - A new quote is listed first (newest first). If a quote is added between two "Load more" clicks, the last quote of the previous page can come back at the start of the next page; the list skips repeated ids.
 - Leaving `/quotes/new` discards a half-written quote.
 - The list store never expires: a quote deleted elsewhere stays in the list until a new search or a page reload.

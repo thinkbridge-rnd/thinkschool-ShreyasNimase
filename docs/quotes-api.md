@@ -278,9 +278,11 @@ safely and doesn't reveal which tokens exist.
 
 **Known limits (what would break this):**
 
-- Two refreshes sent at the same moment with the same token can both pass the
-  checks, or the second can look like reuse and log the user out. A database
-  concurrency check or a short grace period would fix it.
+- A page reload in the middle of a refresh can lose the new cookie, and the next refresh then looks like reuse. The web
+  app holds a Web Lock so that its own tabs never send one token twice.
+- Two refreshes sent at the same moment with the same token: a concurrency check
+  lets only one win, and the other is treated as reuse, which logs the user out. A
+  short grace period would fix it.
 - Access tokens stay valid for up to 15 minutes after logout or family
   revocation, because they are stateless JWTs.
 - The `RefreshTokens` table grows forever; expired rows need a cleanup job.
@@ -554,7 +556,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token is sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -638,9 +640,13 @@ src/QuotesApi/
 ├── Extensions/ResilienceOptions.cs    # "Resilience" config section (retry, breaker, timeouts)
 ├── Extensions/ResilienceOptionsValidator.cs # "Resilience" startup rules: positive values, AttemptTimeout < TotalTimeout
 ├── Models/Quote.cs                    # database entity
+├── Models/Collection.cs               # aggregate that guards its own rules; CollectionItem is its value object
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
 ├── Dtos/QuoteDtos.cs
+├── Repositories/                      # hide EF Core from the endpoints
+├── Middleware/GlobalExceptionHandler.cs # exceptions to ProblemDetails
+├── Time/                              # IClock and SystemClock
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse (snake_case JSON)
 ├── Auth/JwtOptions.cs                 # "Jwt" config section + key check
 ├── Auth/JwtOptionsValidator.cs        # "Jwt" startup rules (IValidateOptions), reports every failure
@@ -663,7 +669,9 @@ src/QuotesApi/
 src/QuotesProxy/
 ├── Program.cs                         # startup: ManagedIdentityCredential, HttpClient, options checks
 ├── ProxyFunctions.cs                  # the six HTTP triggers and the token each one uses
-├── QuotesApiForwarder.cs              # gets the token, calls the API, maps failures to 502/504
+├── QuotesApiForwarder.cs              # gets the token, calls the API, passes the auth cookie, maps failures to 502/504
+├── QuotesApiClientExtensions.cs       # registers the HTTP client; it stores no cookies
+├── UpstreamToken.cs                   # which token a call sends: managed identity, signed-in user or none
 └── QuotesApiOptions.cs                # "QuotesApi" config section (BaseUrl, ClientId)
 tests/
 ├── Shared/FakeClock.cs                # the one FakeClock (IClock, settable UtcNow), linked into Unit + Integration
@@ -673,10 +681,10 @@ tests/
 │   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
-│   ├── Proxy/                         # the proxy Function: allowed routes, which token is sent, 502/504
+│   ├── Proxy/                         # the proxy Function: allowed routes, which token and cookie are sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
-│   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, migrations test
+│   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, AuthCookie, migrations test
 │   ├── Auth/                          # Entra path, 401/403, policies, refresh-token endpoints, EndpointPolicyGuardTests
 │   ├── Behavior/                      # cancellation, clock-stamped data
 │   ├── QuotesEndpointsTests.cs, AuthEndpointsTests.cs, CollectionsEndpointsTests.cs, IsolationTests.cs, TracingTests.cs, HealthEndpointTests.cs
