@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,13 +10,8 @@ namespace Quotes.Tests.Integration.Infrastructure;
 
 public sealed class SqliteQuotesApiFactory : QuotesApiFactory
 {
-    // In-memory SQLite lives only while a connection is open, so one is kept open for the factory's lifetime.
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-
-    public SqliteQuotesApiFactory()
-    {
-        _connection.Open();
-    }
+    // A file, not a shared in-memory connection: requests and the background worker each need their own.
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.db");
 
     protected override void ConfigureDatabase(IWebHostBuilder builder)
     {
@@ -26,19 +20,13 @@ public sealed class SqliteQuotesApiFactory : QuotesApiFactory
             // Remove IDbContextOptionsConfiguration<T> too (EF Core 9+), or the real quotes.db is used.
             services.RemoveAll<DbContextOptions<QuoteDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<QuoteDbContext>>();
-            services.AddDbContext<QuoteDbContext>(o => o.UseSqlite(_connection));
+            services.AddDbContext<QuoteDbContext>(o => o.UseSqlite($"Data Source={_dbPath};Pooling=False"));
         });
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) _connection.Dispose();
-    }
-
-    public override async ValueTask DisposeAsync()
-    {
-        await base.DisposeAsync();
-        await _connection.DisposeAsync();
+        if (disposing) File.Delete(_dbPath);
     }
 }

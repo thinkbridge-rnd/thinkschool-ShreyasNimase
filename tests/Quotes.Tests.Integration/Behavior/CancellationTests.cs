@@ -25,6 +25,8 @@ public sealed class BlockingCollectionRepository(ICollectionRepository inner, Ta
     }
 
     public Task<Collection?> GetByIdAsync(int id, CancellationToken ct) => inner.GetByIdAsync(id, ct);
+    public Task<IReadOnlyList<Collection>> GetContainingQuoteAsync(int quoteId, CancellationToken ct) =>
+        inner.GetContainingQuoteAsync(quoteId, ct);
     public Task UpdateAsync(Collection collection, CancellationToken ct) => inner.UpdateAsync(collection, ct);
     public Task DeleteAsync(Collection collection, CancellationToken ct) => inner.DeleteAsync(collection, ct);
 }

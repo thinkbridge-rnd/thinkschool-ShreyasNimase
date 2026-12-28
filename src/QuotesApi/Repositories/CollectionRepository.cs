@@ -9,6 +9,9 @@ public class CollectionRepository(QuoteDbContext db) : ICollectionRepository
     public Task<Collection?> GetByIdAsync(int id, CancellationToken ct) =>
         db.Collections.FirstOrDefaultAsync(c => c.Id == id, ct);
 
+    public async Task<IReadOnlyList<Collection>> GetContainingQuoteAsync(int quoteId, CancellationToken ct) =>
+        await db.Collections.Where(c => c.Items.Any(i => i.QuoteId == quoteId)).ToListAsync(ct);
+
     public async Task AddAsync(Collection collection, CancellationToken ct)
     {
         db.Collections.Add(collection);
