@@ -1,8 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Auth;
+using QuotesApi.BackgroundJobs;
+using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Endpoints;
 
@@ -168,6 +173,70 @@ public abstract class CollectionsEndpointsTests
         var response = await client.PostAsJsonAsync("/api/collections", new CreateCollectionRequest("Favourites"));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return IdFromLocation(response);
+    }
+
+    [Fact]
+    public async Task Delete_QuoteInTwoCollections_RemovesItFromBoth()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var quoteId = await CreateQuoteAsync(client);
+        await CreateCollectionWithQuoteAsync(client, "First", quoteId);
+        await CreateCollectionWithQuoteAsync(client, "Second", quoteId);
+
+        // Act
+        var response = await client.DeleteAsync($"/api/quotes/{quoteId}");
+        await DrainCleanupQueueAsync(factory);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CountCollectionsHoldingAsync(factory, quoteId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Delete_QuoteInNoCollection_LeavesWorkerRunning()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var unused = await CreateQuoteAsync(client, "Unused");
+        var used = await CreateQuoteAsync(client, "Used");
+        await CreateCollectionWithQuoteAsync(client, "Favourites", used);
+
+        // Act
+        var first = await client.DeleteAsync($"/api/quotes/{unused}");
+        var second = await client.DeleteAsync($"/api/quotes/{used}");
+        await DrainCleanupQueueAsync(factory);
+
+        // Assert
+        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        second.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CountCollectionsHoldingAsync(factory, used)).Should().Be(0);
+    }
+
+    private static async Task CreateCollectionWithQuoteAsync(HttpClient client, string name, int quoteId)
+    {
+        var create = await client.PostAsJsonAsync("/api/collections", new CreateCollectionRequest(name));
+        create.StatusCode.Should().Be(HttpStatusCode.Created);
+        var add = await client.PostAsJsonAsync(
+            $"/api/collections/{IdFromLocation(create)}/items", new AddItemRequest(quoteId));
+        add.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // Stopping the worker drains the queue, so there is nothing to poll for.
+    private static Task DrainCleanupQueueAsync(QuotesApiFactory factory) =>
+        factory.Services.GetServices<IHostedService>().OfType<QuoteCleanupService>().Single()
+            .StopAsync(CancellationToken.None);
+
+    private static async Task<int> CountCollectionsHoldingAsync(QuotesApiFactory factory, int quoteId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+        var collections = await db.Collections.AsNoTracking().ToListAsync();
+        return collections.Count(c => c.Items.Any(i => i.QuoteId == quoteId));
     }
 
     private static async Task<int> CreateQuoteAsync(HttpClient client, string text = "Hello")

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using QuotesApi.Auth;
+using QuotesApi.BackgroundJobs;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
@@ -52,10 +53,16 @@ public static class QuoteEndpoints
             return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
-        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
+        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, IQuoteCleanupQueue queue,
+            ILogger<QuoteCleanupQueue> logger, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
-            return deleted ? Results.NoContent() : Results.NotFound();
+            if (!deleted) return Results.NotFound();
+
+            if (!queue.TryEnqueue(id))
+                logger.LogWarning("Could not queue cleanup of quote {QuoteId}", id);
+
+            return Results.NoContent();
         }).RequireAuthorization(Policies.CanDeleteOwnQuote);
 
         return app;

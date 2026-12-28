@@ -8,6 +8,7 @@ The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of
 from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list, a page for each quote and a page to add one) that calls it.
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
+- **Background job:** after a quote is deleted, a `BackgroundService` removes it from collections. The queue is in memory, so a crash loses waiting jobs ([details](docs/quotes-api.md#background-job)).
 - **Auth:** its own HS256 JWTs with single-use rotating refresh tokens (kept in an `HttpOnly` cookie) and reuse detection, plus Microsoft Entra ID as a second token issuer.
   Claim-based and owner-only authorization policies, secure by default.
 - **Data:** EF Core on SQLite locally and SQL Server (Azure SQL) in Azure.
@@ -61,7 +62,7 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 | Project | What | Needs |
 | --- | --- | --- |
 | `Quotes.Tests.Domain` | `Quote` and `Collection` rules | nothing |
-| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the proxy Function | nothing |
+| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the background cleanup worker, the proxy Function | nothing |
 | `Quotes.Tests.Integration` | the real app over HTTP, on SQLite and on SQL Server 2022 | Docker for SQL Server |
 | `Quotes.Tests.E2E` | read-only smoke tests against a deployed API | `QUOTES_E2E_BASE_URL`, otherwise skipped |
 
