@@ -7,6 +7,7 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - Week 3 adds an Angular 21 frontend in `frontend/quotes-web/` that consumes this API. The "Frontend (Angular)" section below applies there; the C# sections apply to the API.
 - ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
 - Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
+- Background job (`BackgroundJobs/`): a deleted quote's id goes on an in-memory `Channel`, and `QuoteCleanupService` removes it from collections. See "Background job" in `docs/quotes-api.md`.
 - Auth: self-issued HS256 JWT with rotating refresh tokens (in an `HttpOnly` cookie), plus Entra ID as a second issuer.
 - Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
 - The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
@@ -74,7 +75,7 @@ npm start
 - Naming: `PascalCase` for types and members, `camelCase` for locals and parameters, `_camelCase` for private fields, `I` prefix for interfaces.
 - Every async method that does I/O takes a `CancellationToken` as its last parameter and passes it down to EF Core, `HttpClient` and `Task.Delay`.
 - Never use `.Result`, `.Wait()` or `Task.Run` inside async code.
-- Use constructor injection. No `new HttpClient()` in methods and no service locator. Use `AddHttpClient`.
+- Use constructor injection. No `new HttpClient()` in methods and no service locator. Use `AddHttpClient`. The exception is a hosted service, which creates a DI scope per job and resolves scoped services from it.
 - Use the correct DI lifetime: Singleton for stateless cross-cutting services (e.g. `IClock`), Scoped for `DbContext` and repositories, Transient for lightweight stateless services.
 - Use `IClock`, not `DateTime.UtcNow` or `DateTimeOffset.UtcNow`, so tests can fix time. `SystemClock` is the only place allowed to read the real clock.
 - Keep `Program.cs` thin. Put wiring in extension methods such as `AddInfrastructure()`, `AddJwtAuth()` and `MapQuoteEndpoints()` (in `Extensions/` and `Endpoints/`).
@@ -91,6 +92,15 @@ npm start
 - Paged lists need a stable order set in the query before `Skip`/`Take`. `GET /api/quotes` sorts by `Id` descending (newest first).
 - Repositories hide EF Core from the domain. Endpoints don't use `DbContext` directly.
 - Errors return `ProblemDetails`; validation errors return `ValidationProblemDetails` (`Results.ValidationProblem`). Never return raw exception messages.
+
+## Background work
+
+- Queue a job only after the change is saved.
+- Jobs use the worker's own token, never `stoppingToken`, so queued jobs can finish at shutdown.
+- The 20 second drain limit must stay under the host's and Container Apps' 30 second shutdown timeout.
+- Catch and log job errors: an unhandled exception in a `BackgroundService` stops the app.
+- Jobs must be safe to run twice.
+- Don't dispose the worker's token source: `StopAsync` can run after `Dispose`.
 
 ## Database (EF Core)
 
@@ -131,6 +141,8 @@ npm start
 - Follow the pyramid in spirit: many domain and unit tests, fewer integration tests, very few E2E tests. The repo is heavier on integration tests than a classic pyramid; see `docs/testing-strategy.md`.
 - Stack: xUnit everywhere. FluentAssertions in Unit, Integration and E2E (the Domain project uses plain xUnit asserts). NSubstitute in Unit only.
 - Integration tests boot the real app with `WebApplicationFactory` (`SqliteQuotesApiFactory` or `SqlServerQuotesApiFactory`). Each test creates its own factory, so each gets a fresh database. `IClock` is swapped for `FakeClock`.
+- The background worker runs during integration tests, so `SqliteQuotesApiFactory` uses a database file; don't go back to one shared connection. To wait for jobs, stop the worker (it drains) instead of polling.
+- After changing background work, run the full suite several times: timing failures don't show on every run.
 - Tag tests that need a provider with `[Trait("Db", "Sqlite")]` or `[Trait("Db", "SqlServer")]`, and E2E with `[Trait("Category", "E2E")]`.
 - Name new tests `Method_StateUnderTest_ExpectedBehavior`. Use Arrange / Act / Assert. Some older tests use other names; don't rename them.
 - Be explicit in each test. No hidden setup methods. The one shared fixture is the SQL Server container (`SqlServerContainerFixture`). Use `[Theory]` with `[InlineData]` for parameterized cases.
@@ -220,7 +232,7 @@ frontend/quotes-web/
 ## Documentation
 
 - Update the README or `docs/` when behavior, setup steps or endpoints change.
-- After each finished piece, add it to both learning logs: `LEARNING.md` and `docs/quotes-api-LEARNING.md`. They are my private logs: they are in `.gitignore`, kept on my machine only, never committed or pushed. Don't link to them from tracked files (README, docs).
+- After each finished piece, add it to both learning logs: `LEARNING.md` and `quotes-api-LEARNING.md`. They are my private logs: they are kept outside the repo, on my machine only, never committed or pushed. Don't link to them from tracked files (README, docs).
 - Keep docs accurate. Don't invent URLs, numbers or results. Mark unknowns as `TODO`.
 - Write plainly and avoid filler.
 

@@ -8,8 +8,8 @@ The target was roughly 70% domain/unit, 25% integration, 5% end-to-end. This is 
 | Layer | Project | Tests | Share | Speed (measured locally) |
 | --- | --- | ---: | ---: | --- |
 | Domain | `Quotes.Tests.Domain` | 27 | 8% | about 60 ms total (sum of test times); each test 1–2 ms once warm |
-| Unit | `Quotes.Tests.Unit` | 144 | 43% | about 6 s |
-| Integration | `Quotes.Tests.Integration` | 160 | 48% | about 3 m 30 s (SQLite and SQL Server in Docker) |
+| Unit | `Quotes.Tests.Unit` | 149 | 43% | about 6 s |
+| Integration | `Quotes.Tests.Integration` | 164 | 48% | about 3 m 30 s (SQLite and SQL Server in Docker) |
 | E2E smoke | `Quotes.Tests.E2E` | 5 | 1% | about 3 s against the live API; skipped without `QUOTES_E2E_BASE_URL` |
 
 So it is about 51% domain/unit, 48% integration and 1% E2E: **heavier at the integration layer than planned.**
@@ -19,7 +19,7 @@ Two reasons, both on purpose:
    queries, migrations and ProblemDetails. Those only fail when the real pipeline runs, so they are tested
    through `WebApplicationFactory`.
 2. The endpoint tests run twice, on SQLite and on real SQL Server 2022. That doubles the count for the same
-   behaviour (49 of the 160 run on SQL Server).
+   behaviour (51 of the 164 run on SQL Server).
 
 We did not write extra tests only to hit 70/25/5. If the integration share keeps growing, the fix is to push
 rules down into domain/unit tests, not to delete integration tests.
@@ -43,7 +43,7 @@ variable the E2E tests are skipped, not failed.
 | --- | --- | --- |
 | Restore + build | about 1 min cold, about 12 s warm | |
 | Domain + Unit | about 7 s | |
-| Integration | about 3 m 30 s | includes starting the SQL Server container and 49 SQL Server tests |
+| Integration | about 3 m 30 s | includes starting the SQL Server container and 51 SQL Server tests |
 | Coverage merge + upload | not measured | |
 
 The local total fits the budget. **GitHub-hosted runner time has not been measured for the restructured repo yet**:
@@ -62,5 +62,5 @@ into their own parallel job first (they are tagged `Db=SqlServer`).
 ## Coverage
 
 Measured locally with `coverlet.runsettings` (Migrations and `Program.cs` excluded), merging the three reports with a local
-script rather than ReportGenerator: **99.9% line coverage overall (730 lines), 100% for `QuotesApi.Auth` (108 of 108 lines)**. CI enforces at least 80% for both. Excluding `Program.cs` is deliberate:
+script rather than ReportGenerator: **99.9% line coverage overall (750 of 751 lines), 100% for `QuotesApi.Auth` (108 of 108 lines)**, in a run where the SQL Server tests could not reach Docker and so added no coverage. CI enforces at least 80% for both. Excluding `Program.cs` is deliberate:
 it is wiring that the integration tests start for real, but coverlet cannot attribute it. The proxy Function (`QuotesProxy`) has unit tests but is not measured.

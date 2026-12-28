@@ -178,7 +178,7 @@ First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/da
 | GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
-| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete)                 | 204                     | 401, 403, 404 |
+| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). A [background job](#background-job) then removes it from collections | 204                     | 401, 403, 404 |
 | POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
 | POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
@@ -427,6 +427,27 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/log
 curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"author":"Grace Hopper","text":"The most dangerous phrase in the language is: we''ve always done it this way."}'
 ```
 
+## Background job
+
+A deleted quote is only marked `IsDeleted`, so collections would keep its entry and it would still count toward the
+50-item limit. `DELETE /api/quotes/{id}` puts the id on an in-memory queue (a bounded `Channel<int>`, 100) and returns
+204. `QuoteCleanupService`, a `BackgroundService`, then removes the entry from each collection.
+
+**Shutdown:** `StopAsync` closes the queue and starts a 20 second timer. Queued jobs still finish, because they use the
+worker's own token rather than `stoppingToken`. At the limit the current job is cancelled and the number still waiting
+is logged.
+
+**Limits:** a crash loses waiting jobs, each app instance has its own queue, and a full queue drops the job with a
+warning. A failed job is logged and not retried, except after a concurrency conflict (3 attempts in total).
+
+| Option | Use it for | Survives a restart |
+| --- | --- | --- |
+| `IHostedService` | Short start and stop tasks, or your own loop or timer | No |
+| `BackgroundService` | A long-running loop such as draining a queue (implements `IHostedService`) | No |
+| Hangfire (not used here) | Stored jobs with retries, cron schedules and a dashboard | Yes, with persistent storage |
+
+Use Hangfire over a hosted service when a job must survive restarts, or needs retries, scheduling or a dashboard.
+
 ## Logging
 
 Serilog replaces the default logger (`builder.Services.AddSerilog(...)` in `Program.cs`, with no static `Log.Logger`, so the many test hosts don't clash).
@@ -556,7 +577,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -586,7 +607,7 @@ Conventions in `Quotes.Tests.Unit`:
 How `Quotes.Tests.Integration` works:
 
 - `QuotesApiFactory` (an abstract `WebApplicationFactory<Program>` subclass) boots the real app in memory and swaps only two things: the database and `IClock`. Routing, auth, policies, model binding, EF Core, migrations and ProblemDetails all stay real. Two subclasses pick the database:
-  - `SqliteQuotesApiFactory`: SQLite `:memory:`. The factory opens one connection and keeps it open, because the database is deleted when its connection closes. It removes both `DbContextOptions<QuoteDbContext>` and `IDbContextOptionsConfiguration<QuoteDbContext>`, otherwise the app's `quotes.db` setting would still apply.
+  - `SqliteQuotesApiFactory`: a temporary SQLite file per factory, deleted on dispose. Requests and the background worker each open their own connection; one shared in-memory connection gave `database is locked`. It removes both `DbContextOptions<QuoteDbContext>` and `IDbContextOptionsConfiguration<QuoteDbContext>`, otherwise the app's `quotes.db` setting would still apply.
   - `SqlServerQuotesApiFactory`: a fresh `quotes_<guid>` database on the shared SQL Server container. It only sets `Database:Provider=SqlServer` and `ConnectionStrings:Quotes`. The app's own startup runs `MigrateAsync()` with the SQL Server migrations, and disposing the factory drops the database.
 - `SqlServerContainerFixture` starts one SQL Server 2022 container per test run with Testcontainers and shares it through an xUnit collection fixture (`[Collection(SqlServerCollection.Name)]`). The port and the `sa` password are generated at runtime, so no secret is stored.
 - The test classes are abstract with a `CreateFactory()` hook. `Sqlite/` and `SqlServer/` hold one-line subclasses tagged `[Trait("Db", "Sqlite" | "SqlServer")]`, so every `[Fact]` runs on both databases.
@@ -645,6 +666,8 @@ src/QuotesApi/
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
 ├── Dtos/QuoteDtos.cs
 ├── Repositories/                      # hide EF Core from the endpoints
+├── BackgroundJobs/QuoteCleanupQueue.cs   # bounded in-memory queue of deleted quote ids
+├── BackgroundJobs/QuoteCleanupService.cs # removes them from collections; drains on shutdown (20 s limit)
 ├── Middleware/GlobalExceptionHandler.cs # exceptions to ProblemDetails
 ├── Time/                              # IClock and SystemClock
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse (snake_case JSON)
@@ -681,6 +704,7 @@ tests/
 │   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
+│   ├── BackgroundJobs/                # the cleanup worker: draining, errors, retry, shutdown limit
 │   ├── Proxy/                         # the proxy Function: allowed routes, which token and cookie are sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
