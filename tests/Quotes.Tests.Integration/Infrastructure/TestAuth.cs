@@ -31,6 +31,7 @@ public static class TestAuth
                 // Development loads user-secrets: switch Azure off so tests don't need az login or hit App Insights.
                 builder.UseSetting("KeyVault:Uri", "");
                 builder.UseSetting("ApplicationInsights:ConnectionString", "");
+                builder.UseSetting("ServiceBus:Namespace", "");
                 if (configureServices is not null)
                     builder.ConfigureTestServices(configureServices);
             });

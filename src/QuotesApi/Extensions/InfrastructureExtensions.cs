@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using QuotesApi.BackgroundJobs;
 using QuotesApi.Data;
 using QuotesApi.Middleware;
 using QuotesApi.Repositories;
@@ -40,11 +39,11 @@ public static class InfrastructureExtensions
         services.AddScoped<IQuoteRepository, QuoteRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICollectionRepository, CollectionRepository>();
+        services.AddScoped<IProcessedMessageStore, ProcessedMessageStore>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
         services.AddSingleton<IClock, SystemClock>();
-        services.AddSingleton<IQuoteCleanupQueue, QuoteCleanupQueue>();
-        services.AddHostedService<QuoteCleanupService>();
+        services.AddQuoteDeletedMessaging(configuration);
 
         return services;
     }

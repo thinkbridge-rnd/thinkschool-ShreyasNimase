@@ -1,0 +1,9 @@
+# Each line appears for both subscriptions, cleanup and audit
+12:52:01 [ERR] Handling message poison-999 failed on delivery 1
+12:52:01 [WRN] Dead-lettered message poison-bad: UnreadableBody
+12:52:01 [ERR] Handling message poison-999 failed on delivery 1
+12:52:01 [ERR] Handling message poison-999 failed on delivery 2
+12:52:01 [ERR] Handling message poison-999 failed on delivery 2
+12:52:01 [ERR] Handling message poison-999 failed on delivery 3
+12:52:01 [ERR] Handling message poison-999 failed on delivery 3
+12:52:01 [WRN] Dead-lettered message poison-bad: UnreadableBody

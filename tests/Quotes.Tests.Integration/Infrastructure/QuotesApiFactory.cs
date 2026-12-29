@@ -30,6 +30,7 @@ public abstract class QuotesApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");            // not Development: skips UserSeeder and user-secrets
         builder.UseSetting("Jwt:Key", TestJwtKey);
+        builder.UseSetting("ServiceBus:Namespace", "");
 
         ConfigureDatabase(builder);
 

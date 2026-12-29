@@ -210,6 +210,11 @@ module quotesApi 'br/public:avm/res/app/container-app:0.8.0' = {
             value: 'SqlServer'
           }
           {
+            // The app's identity needs the Service Bus Data Sender and Receiver roles, assigned by hand
+            name: 'ServiceBus__Namespace'
+            value: 'sb-quotes-sn01.servicebus.windows.net'
+          }
+          {
             // Passwordless: SqlClient gets an Entra token for the user-assigned identity named by User Id
             name: 'ConnectionStrings__Quotes'
             value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${sqlDb.name};Authentication=Active Directory Managed Identity;User Id=${quotesApiIdentity.outputs.clientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=30'

@@ -9,6 +9,7 @@ from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
 - **Background job:** after a quote is deleted, a `BackgroundService` removes it from collections. The queue is in memory, so a crash loses waiting jobs ([details](docs/quotes-api.md#background-job)).
+- **Messaging:** in Azure, the delete is published to a Service Bus topic instead, with competing consumers, idempotent handlers and a dead-letter queue ([details](docs/quotes-api.md#service-bus)).
 - **Auth:** its own HS256 JWTs with single-use rotating refresh tokens (kept in an `HttpOnly` cookie) and reuse detection, plus Microsoft Entra ID as a second token issuer.
   Claim-based and owner-only authorization policies, secure by default.
 - **Data:** EF Core on SQLite locally and SQL Server (Azure SQL) in Azure.
@@ -36,6 +37,7 @@ dotnet run
 ```
 
 The app creates `quotes.db` (SQLite, ignored by git) on first start and listens on `http://localhost:5011`.
+Service Bus is optional locally: without `ServiceBus:Namespace` the app uses an in-memory queue ([setup](docs/quotes-api.md#service-bus)).
 Try it with the ready-made requests in [`requests/`](requests) (VS Code "REST Client" or Visual Studio).
 More detail (all endpoints, Entra tokens, tracing dashboard): [`docs/quotes-api.md`](docs/quotes-api.md).
 
@@ -62,7 +64,7 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 | Project | What | Needs |
 | --- | --- | --- |
 | `Quotes.Tests.Domain` | `Quote` and `Collection` rules | nothing |
-| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the background cleanup worker, the proxy Function | nothing |
+| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the background cleanup worker, the Service Bus publisher and handlers, the proxy Function | nothing |
 | `Quotes.Tests.Integration` | the real app over HTTP, on SQLite and on SQL Server 2022 | Docker for SQL Server |
 | `Quotes.Tests.E2E` | read-only smoke tests against a deployed API | `QUOTES_E2E_BASE_URL`, otherwise skipped |
 

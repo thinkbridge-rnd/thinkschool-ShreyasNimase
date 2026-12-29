@@ -1,0 +1,10 @@
+# First delivery at 12:39:54, the same message sent again at 12:41:06
+12:39:54 [INF] Published QuoteDeleted for quote 46
+12:39:54 [INF] Audit: quote 46 was deleted (message quote-deleted-46)
+12:39:54 [INF] Worker 2 removed quote 46 from 1 collections
+12:41:06 [INF] Skipping repeat of message quote-deleted-46 on cleanup
+12:41:06 [INF] Skipping repeat of message quote-deleted-46 on audit
+
+# ProcessedMessages afterwards (times in UTC): the repeat added no row
+audit    quote-deleted-46 2026-12-29 07:09:54.5374775
+cleanup  quote-deleted-46 2026-12-29 07:09:54.6140247

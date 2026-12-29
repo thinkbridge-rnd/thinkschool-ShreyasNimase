@@ -26,6 +26,8 @@ public class QuoteDbContext : DbContext
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
+    public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Quote>(entity =>
@@ -65,6 +67,14 @@ public class QuoteDbContext : DbContext
             entity.Property(u => u.PasswordHash).HasMaxLength(User.MaxPasswordHashLength).IsUnicode(false);
             entity.HasIndex(u => u.EntraObjectId).IsUnique();
             entity.Property(u => u.DisplayName).HasMaxLength(User.MaxDisplayNameLength);
+        });
+
+        modelBuilder.Entity<ProcessedMessage>(entity =>
+        {
+            entity.HasKey(m => new { m.Subscription, m.MessageId });
+            entity.Property(m => m.Subscription).HasMaxLength(ProcessedMessage.MaxSubscriptionLength);
+            entity.Property(m => m.MessageId).HasMaxLength(ProcessedMessage.MaxMessageIdLength);
+            entity.Property(m => m.ProcessedAtUtc).HasConversion(_asUtc);
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>
