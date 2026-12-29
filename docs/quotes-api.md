@@ -95,7 +95,7 @@ Data survives restarts and redeploys, unlike the old `/tmp` SQLite.
 - **Passwordless:** the server allows Entra logins only. The app connects as its user-assigned managed
   identity (`Authentication=Active Directory Managed Identity;User Id=<client id>`), and the person who
   runs `azd` becomes the Entra admin. No SQL password exists anywhere.
-- **Config from Bicep:** `Database__Provider=SqlServer`, `ConnectionStrings__Quotes`, `SeedUser__Email`.
+- **Config from Bicep:** `Database__Provider=SqlServer`, `ConnectionStrings__Quotes`, `SeedUser__Email`, `ServiceBus__Namespace`.
 - **Secrets from Key Vault:** `Jwt__Key` and `SeedUser__Password` are Container Apps secrets that are
   **Key Vault references** (`keyVaultUrl` + `identity`) to `jwt-key` and `seed-user-password` in the
   environment's vault (RBAC). The app identity has *Key Vault Secrets User*; the person running `azd`
@@ -453,7 +453,7 @@ Use Hangfire over a hosted service when a job must survive restarts, or needs re
 ## Service Bus
 
 Optional. With `ServiceBus:Namespace` set, a delete publishes `QuoteDeleted` to the topic `quote-events` instead of using
-the in-memory queue. The deployed app does not set it.
+the in-memory queue. The deployed app sets it (since 2026-12-29); by default a local run does not.
 
 ```
 DELETE /api/quotes/{id} -> save -> topic quote-events
@@ -464,6 +464,11 @@ DELETE /api/quotes/{id} -> save -> topic quote-events
 **Setup:** a Standard namespace (Basic has no topics) with the topic `quote-events` and the subscriptions `cleanup` and
 `audit`, each with a max delivery count of 3. There is no connection string: the API signs in with
 `DefaultAzureCredential` and needs the roles Azure Service Bus Data Sender and Data Receiver. Being Owner is not enough.
+
+The namespace is in its own resource group, `rg-quotes-servicebus-dev`. It and the app identity's two roles were created by
+hand, not by Bicep. Without the roles a delete still returns 204, but the event is lost and collections are not cleaned.
+
+To use Service Bus in a local run, use a separate namespace from the deployed app:
 
 ```powershell
 dotnet user-secrets set "ServiceBus:Namespace" "<namespace>.servicebus.windows.net" --project src/QuotesApi
@@ -490,7 +495,8 @@ To read it in the portal: topic > subscription > Service Bus Explorer > Dead-let
 
 **Limits:** there is no outbox, so a crash between the delete and the publish loses the event. Nothing purges
 `ProcessedMessages` or the dead-letter queues. Every API using the same namespace competes for the same messages, so don't
-point a local API and a deployed one at the same namespace.
+point a local API at the deployed app's namespace. To switch Service Bus off, remove `ServiceBus__Namespace` from
+`infra/resources.bicep` and run `azd provision`; the app then uses the in-memory queue.
 
 ## Logging
 

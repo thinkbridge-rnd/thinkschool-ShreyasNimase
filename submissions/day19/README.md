@@ -3,7 +3,7 @@
 When a quote is deleted, the Quotes API publishes `QuoteDeleted` to an Azure Service Bus topic. Two subscriptions each
 get a copy: `cleanup` removes the quote from collections, and `audit` writes a log line.
 
-Checked against a real Azure namespace with the API running locally. The deployed app does not use it yet.
+Tested against a real Azure namespace with the API running locally, then deployed to Azure Container Apps and checked there.
 
 | Asked for | Where |
 |---|---|
@@ -58,7 +58,7 @@ await args.CompleteMessageAsync(message, CancellationToken.None);
 
 ## What I tested, and how
 
-By hand, against Azure:
+By hand, against Azure. All but the last ran with the API on my PC:
 
 | Test | How | Result |
 |---|---|---|
@@ -68,6 +68,7 @@ By hand, against Azure:
 | Repeat | Sent the same message id again through the Service Bus REST API | Skipped on both subscriptions, no new row |
 | Handler always fails | Added a temporary SQLite trigger that rejected the save for `poison-999` | 3 failures, then `MaxDeliveryCountExceeded` |
 | Unreadable message | Sent `this is not json` as `poison-bad` | Dead-lettered on the first delivery, `UnreadableBody` |
+| Deployed app | Deleted a quote through the live API | Published, audited and removed from 1 collection ([log](live-log.txt)) |
 
 ![dead-letter queue](dead-letter-queue.png)
 
@@ -79,7 +80,16 @@ cover a repeated message, a failed save that leaves no row, both subscriptions u
 failed publish that still returns 204. The repeat test and the failed-publish tests were first seen failing without the
 code they protect. `QuoteDeletedConsumer` needs a real connection, so only the manual runs cover it.
 
+## Deployment
+
+- One setting in [infra/resources.bicep](../../infra/resources.bicep): `ServiceBus__Namespace`. There is no secret.
+- The app's managed identity got the Data Sender and Data Receiver roles before the setting went live.
+- `ProcessedMessages` was created in Azure SQL by the migration that runs at startup.
+- My PC no longer uses this namespace, so it can't take the live app's messages.
+
 ## Repeat the poison test
+
+Use a namespace that the deployed app does not use, or these messages reach it.
 
 This needs the setup in [docs/quotes-api.md](../../docs/quotes-api.md#service-bus) and the API running. From the repo root:
 

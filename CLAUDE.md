@@ -8,7 +8,7 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
 - Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
 - Background job (`BackgroundJobs/`): a deleted quote's id goes on an in-memory `Channel`, and `QuoteCleanupService` removes it from collections. See "Background job" in `docs/quotes-api.md`.
-- Service Bus (`Messaging/`): used instead of the `Channel` only when `ServiceBus:Namespace` is set. A delete publishes `QuoteDeleted` to the topic `quote-events`; `cleanup` (two competing workers) and `audit` consume it. See "Service Bus" in `docs/quotes-api.md`.
+- Service Bus (`Messaging/`): used instead of the `Channel` only when `ServiceBus:Namespace` is set. A delete publishes `QuoteDeleted` to the topic `quote-events`; `cleanup` (two competing workers) and `audit` consume it. The deployed app uses it. See "Service Bus" in `docs/quotes-api.md`.
 - Auth: self-issued HS256 JWT with rotating refresh tokens (in an `HttpOnly` cookie), plus Entra ID as a second issuer.
 - Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
 - The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
@@ -110,7 +110,8 @@ npm start
 - Save the `ProcessedMessages` row and the handler's changes in one `SaveChangesAsync`. Its key is `Subscription` + `MessageId`.
 - Dead-letter a message that can never succeed; abandon one that might.
 - Sign in with `DefaultAzureCredential`. No connection strings or keys.
-- Running the API locally with the namespace set takes real messages from it.
+- Never set the deployed app's namespace locally: a local API would take its messages and clean the wrong database.
+- The namespace and the app identity's two roles are created by hand, not by Bicep.
 
 ## Database (EF Core)
 

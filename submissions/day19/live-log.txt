@@ -1,0 +1,4 @@
+# The deployed app on Azure Container Apps, 2026-12-29 (times in UTC)
+09:06:23 [INF] Published QuoteDeleted for quote 5
+09:06:23 [INF] Audit: quote 5 was deleted (message quote-deleted-5)
+09:06:23 [INF] Worker 2 removed quote 5 from 1 collections
