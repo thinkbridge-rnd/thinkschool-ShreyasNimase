@@ -1,0 +1,5 @@
+# Quotes 43 and 44 were waiting when the API started. Each cleanup message went to one worker.
+12:15:29 [INF] Audit: quote 43 was deleted (message quote-deleted-43)
+12:15:29 [INF] Audit: quote 44 was deleted (message quote-deleted-44)
+12:15:30 [INF] Worker 2 removed quote 44 from 0 collections
+12:15:30 [INF] Worker 1 removed quote 43 from 1 collections
