@@ -178,7 +178,7 @@ First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/da
 | GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
-| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). A [background job](#background-job) then removes it from collections | 204                     | 401, 403, 404 |
+| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). A [background job](#background-job), or [Service Bus](#service-bus) when configured, then removes it from collections | 204                     | 401, 403, 404 |
 | POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
 | POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
@@ -429,6 +429,8 @@ curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $
 
 ## Background job
 
+This is the default. When `ServiceBus:Namespace` is set, [Service Bus](#service-bus) replaces it.
+
 A deleted quote is only marked `IsDeleted`, so collections would keep its entry and it would still count toward the
 50-item limit. `DELETE /api/quotes/{id}` puts the id on an in-memory queue (a bounded `Channel<int>`, 100) and returns
 204. `QuoteCleanupService`, a `BackgroundService`, then removes the entry from each collection.
@@ -447,6 +449,48 @@ warning. A failed job is logged and not retried, except after a concurrency conf
 | Hangfire (not used here) | Stored jobs with retries, cron schedules and a dashboard | Yes, with persistent storage |
 
 Use Hangfire over a hosted service when a job must survive restarts, or needs retries, scheduling or a dashboard.
+
+## Service Bus
+
+Optional. With `ServiceBus:Namespace` set, a delete publishes `QuoteDeleted` to the topic `quote-events` instead of using
+the in-memory queue. The deployed app does not set it.
+
+```
+DELETE /api/quotes/{id} -> save -> topic quote-events
+                                   |-- cleanup: two competing workers remove the quote from collections
+                                   `-- audit:   one worker writes a log line
+```
+
+**Setup:** a Standard namespace (Basic has no topics) with the topic `quote-events` and the subscriptions `cleanup` and
+`audit`, each with a max delivery count of 3. There is no connection string: the API signs in with
+`DefaultAzureCredential` and needs the roles Azure Service Bus Data Sender and Data Receiver. Being Owner is not enough.
+
+```powershell
+dotnet user-secrets set "ServiceBus:Namespace" "<namespace>.servicebus.windows.net" --project src/QuotesApi
+```
+
+**Publishing:** happens after the delete is saved, with a 10 second limit. A failure is logged and the caller still gets
+204. A timeout does not prove the message was not sent: the broker may have accepted it.
+
+**Idempotency:** Service Bus can deliver a message more than once. `MessageId` is always `quote-deleted-{id}`, and the
+`ProcessedMessages` table (key: `Subscription` + `MessageId`) records what is done. `cleanup` saves that row and the
+removals in one `SaveChangesAsync`, so both are committed or neither is. `audit` cannot save its log line with the row, so
+a crash between them can repeat the line.
+
+| Case | Action | In the dead-letter queue |
+| --- | --- | --- |
+| Success, or a repeat | Complete | No |
+| Handler throws | Abandon, so it is delivered again | After the 3rd failure: `MaxDeliveryCountExceeded`, delivery count 3 |
+| Body cannot be read | Dead-letter at once | `UnreadableBody`, delivery count 0 |
+| No `MessageId` | Dead-letter at once | `MissingMessageId`, delivery count 0 |
+
+To read it in the portal: topic > subscription > Service Bus Explorer > Dead-letter > Peek from start.
+
+**Shutdown:** the processors stop and wait for running messages, which have a 20 second limit.
+
+**Limits:** there is no outbox, so a crash between the delete and the publish loses the event. Nothing purges
+`ProcessedMessages` or the dead-letter queues. Every API using the same namespace competes for the same messages, so don't
+point a local API and a deployed one at the same namespace.
 
 ## Logging
 
@@ -577,7 +621,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the Service Bus publisher and handlers (repeats, failures, dead-lettering), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -621,6 +665,7 @@ dotnet ef migrations add <Name> --context QuoteDbContext
 dotnet ef migrations add <Name> --context SqlServerQuoteDbContext --output-dir Migrations/SqlServer
 ```
 - Older auth/policy tests (`Auth/`, `Behavior/`) use `Infrastructure/TestAuth.cs` (own SQLite file per test) instead of `QuotesApiFactory`: same isolation, different helper. Merging the two is a later cleanup.
+- Both helpers blank `ServiceBus:Namespace`, so tests never send to or read from a real namespace. `QuoteDeletedConsumer`, which connects the processors, therefore has no automated test.
 - Helpers: `CreateUserAsync`, `CreateAuthedClient(user, scopes?)` (pass scopes to get a read-only token, for example), and `LoginAsync`.
 
 ## CI
@@ -653,8 +698,10 @@ src/QuotesApi/
 ├── Program.cs                         # startup: registers services, migrates, maps endpoints + /health
 ├── QuotesApi.csproj                   # packages + container image settings (PublishContainer)
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
+├── Data/ProcessedMessage.cs           # which message each subscription has already handled
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
+├── Extensions/MessagingExtensions.cs  # ServiceBus:Namespace picks Service Bus or the in-memory queue (default)
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header; UseRequestLogging(): request line with CallerAppId
 ├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
 ├── Extensions/ResilienceExtensions.cs # AddResilientHttpClients(): "entra-oidc" client with total timeout, retry, breaker, attempt timeout
@@ -668,6 +715,7 @@ src/QuotesApi/
 ├── Repositories/                      # hide EF Core from the endpoints
 ├── BackgroundJobs/QuoteCleanupQueue.cs   # bounded in-memory queue of deleted quote ids
 ├── BackgroundJobs/QuoteCleanupService.cs # removes them from collections; drains on shutdown (20 s limit)
+├── Messaging/                         # QuoteDeleted: publishers, Service Bus consumer, message handler
 ├── Middleware/GlobalExceptionHandler.cs # exceptions to ProblemDetails
 ├── Time/                              # IClock and SystemClock
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse (snake_case JSON)
@@ -705,6 +753,7 @@ tests/
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
 │   ├── BackgroundJobs/                # the cleanup worker: draining, errors, retry, shutdown limit
+│   ├── Messaging/                     # publisher, handlers, repeated messages, dead-lettering
 │   ├── Proxy/                         # the proxy Function: allowed routes, which token and cookie are sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
