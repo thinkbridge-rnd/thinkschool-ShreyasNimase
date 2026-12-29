@@ -64,14 +64,8 @@ public sealed class QuoteCleanupService(
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<ICollectionRepository>();
-        var collections = await repository.GetContainingQuoteAsync(quoteId, ct);
+        var count = await repository.RemoveQuoteAsync(quoteId, ct);
 
-        foreach (var collection in collections)
-        {
-            collection.RemoveItem(quoteId);
-            await repository.UpdateAsync(collection, ct);
-        }
-
-        logger.LogInformation("Removed quote {QuoteId} from {Count} collections", quoteId, collections.Count);
+        logger.LogInformation("Removed quote {QuoteId} from {Count} collections", quoteId, count);
     }
 }

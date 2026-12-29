@@ -7,7 +7,7 @@ namespace QuotesApi.Extensions;
 
 public static class MessagingExtensions
 {
-    private const string _topic = "quote-events";
+    public const string Topic = "quote-events";
 
     public static IServiceCollection AddQuoteDeletedMessaging(
         this IServiceCollection services, IConfiguration configuration)
@@ -23,8 +23,10 @@ public static class MessagingExtensions
         }
 
         services.AddSingleton(_ => new ServiceBusClient(serviceBusNamespace, new DefaultAzureCredential()));
-        services.AddSingleton(sp => sp.GetRequiredService<ServiceBusClient>().CreateSender(_topic));
+        services.AddSingleton(sp => sp.GetRequiredService<ServiceBusClient>().CreateSender(Topic));
         services.AddSingleton<IQuoteDeletedPublisher, ServiceBusQuoteDeletedPublisher>();
+        services.AddSingleton<QuoteDeletedHandler>();
+        services.AddHostedService<QuoteDeletedConsumer>();
         return services;
     }
 }
