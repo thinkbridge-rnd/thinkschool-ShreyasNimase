@@ -11,9 +11,9 @@ public sealed class QuoteDeletedConsumer(
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         // Two processors on one subscription compete: each message goes to only one of them.
-        Add("cleanup", args => handler.CleanupAsync(args, 1));
-        Add("cleanup", args => handler.CleanupAsync(args, 2));
-        Add("audit", handler.AuditAsync);
+        Add(QuoteDeletedHandler.CleanupSubscription, args => handler.CleanupAsync(args, 1));
+        Add(QuoteDeletedHandler.CleanupSubscription, args => handler.CleanupAsync(args, 2));
+        Add(QuoteDeletedHandler.AuditSubscription, handler.AuditAsync);
 
         foreach (var processor in _processors)
             await processor.StartProcessingAsync(cancellationToken);

@@ -11,6 +11,8 @@ namespace Quotes.Tests.Unit.Messaging;
 
 public class QuoteDeletedHandlerTests
 {
+    private readonly IProcessedMessageStore _store = Substitute.For<IProcessedMessageStore>();
+
     [Fact]
     public async Task CleanupAsync_QuoteInCollection_RemovesItAndCompletes()
     {
@@ -28,7 +30,7 @@ public class QuoteDeletedHandlerTests
 
         // Assert
         collection.Items.Should().BeEmpty();
-        await repository.Received(1).UpdateAsync(collection, Arg.Any<CancellationToken>());
+        await _store.Received(1).MarkProcessedAsync("cleanup", "quote-deleted-7", Arg.Any<CancellationToken>());
         await receiver.Received(1).CompleteMessageAsync(args.Message, Arg.Any<CancellationToken>());
     }
 
@@ -94,9 +96,12 @@ public class QuoteDeletedHandlerTests
                 body: BinaryData.FromString(body), messageId: "quote-deleted-7", deliveryCount: 1),
             receiver, CancellationToken.None);
 
-    private static QuoteDeletedHandler CreateHandler(ICollectionRepository repository)
+    private QuoteDeletedHandler CreateHandler(ICollectionRepository repository)
     {
-        var services = new ServiceCollection().AddScoped(_ => repository).BuildServiceProvider();
+        var services = new ServiceCollection()
+            .AddScoped(_ => repository)
+            .AddScoped(_ => _store)
+            .BuildServiceProvider();
         return new QuoteDeletedHandler(services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<QuoteDeletedHandler>.Instance);
     }

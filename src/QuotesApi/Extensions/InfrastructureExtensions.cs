@@ -39,6 +39,7 @@ public static class InfrastructureExtensions
         services.AddScoped<IQuoteRepository, QuoteRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICollectionRepository, CollectionRepository>();
+        services.AddScoped<IProcessedMessageStore, ProcessedMessageStore>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
         services.AddSingleton<IClock, SystemClock>();
