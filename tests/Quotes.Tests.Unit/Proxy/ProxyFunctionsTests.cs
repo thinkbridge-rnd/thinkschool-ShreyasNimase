@@ -34,6 +34,7 @@ public class ProxyFunctionsTests
             "get quotes",
             "get quotes/{id:int}",
             "post quotes",
+            "delete quotes/{id:int}",
             "post auth/login",
             "post auth/refresh",
             "post auth/logout");
@@ -121,6 +122,25 @@ public class ProxyFunctionsTests
         // Assert
         handler.Authorization.Should().BeNull();
         result.Should().BeOfType<ContentResult>().Which.StatusCode.Should().Be(401);
+    }
+
+    [Fact]
+    public async Task DeleteQuote_SignedIn_SendsTheUsersTokenAndPassesStatusBack()
+    {
+        // Arrange
+        var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.NoContent));
+        var functions = Build(handler, _ => throw new InvalidOperationException("identity must not be used"));
+        var request = Request("DELETE");
+        request.Headers[QuotesApiForwarder.UserTokenHeader] = "user-token";
+
+        // Act
+        var result = await functions.DeleteQuote(request, 7, CancellationToken.None);
+
+        // Assert
+        handler.Method.Should().Be(HttpMethod.Delete);
+        handler.Uri!.AbsolutePath.Should().Be("/api/quotes/7");
+        handler.Authorization.Should().Be("Bearer user-token");
+        result.Should().BeOfType<ContentResult>().Which.StatusCode.Should().Be(204);
     }
 
     [Theory]

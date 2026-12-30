@@ -25,6 +25,12 @@ public sealed class ProxyFunctions(QuotesApiForwarder forwarder)
         CancellationToken ct) =>
         forwarder.ForwardAsync(request, "/api/quotes", UpstreamToken.SignedInUser, ct);
 
+    [Function(nameof(DeleteQuote))]
+    public Task<IActionResult> DeleteQuote(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "quotes/{id:int}")] HttpRequest request,
+        int id, CancellationToken ct) =>
+        forwarder.ForwardAsync(request, $"/api/quotes/{id}", UpstreamToken.SignedInUser, ct);
+
     [Function(nameof(Login))]
     public Task<IActionResult> Login(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "auth/login")] HttpRequest request,
