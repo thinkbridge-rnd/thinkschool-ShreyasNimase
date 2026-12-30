@@ -1,10 +1,13 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QuotesApi.Data;
+using QuotesApi.Messaging;
 using QuotesApi.Models;
+using QuotesApi.Time;
 
 namespace QuotesApi.Repositories;
 
-public class QuoteRepository(QuoteDbContext db, ILogger<QuoteRepository> logger) : IQuoteRepository
+public class QuoteRepository(QuoteDbContext db, IClock clock, ILogger<QuoteRepository> logger) : IQuoteRepository
 {
     public async Task<(IReadOnlyList<Quote> Items, int Total)> GetPageAsync(
         string? search, int page, int size, CancellationToken ct)
@@ -57,6 +60,13 @@ public class QuoteRepository(QuoteDbContext db, ILogger<QuoteRepository> logger)
         }
 
         quote.Delete();
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            MessageId = $"quote-deleted-{id}",
+            Type = nameof(QuoteDeleted),
+            Payload = JsonSerializer.Serialize(new QuoteDeleted(id)),
+            CreatedAtUtc = clock.UtcNow.UtcDateTime
+        });
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation("Soft-deleted quote {QuoteId}", id);
