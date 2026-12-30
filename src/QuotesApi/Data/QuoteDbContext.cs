@@ -28,6 +28,8 @@ public class QuoteDbContext : DbContext
 
     public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
 
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Quote>(entity =>
@@ -75,6 +77,17 @@ public class QuoteDbContext : DbContext
             entity.Property(m => m.Subscription).HasMaxLength(ProcessedMessage.MaxSubscriptionLength);
             entity.Property(m => m.MessageId).HasMaxLength(ProcessedMessage.MaxMessageIdLength);
             entity.Property(m => m.ProcessedAtUtc).HasConversion(_asUtc);
+        });
+
+        modelBuilder.Entity<OutboxMessage>(entity =>
+        {
+            entity.Property(m => m.MessageId).HasMaxLength(ProcessedMessage.MaxMessageIdLength);
+            entity.Property(m => m.Type).HasMaxLength(OutboxMessage.MaxTypeLength);
+            entity.Property(m => m.Payload).HasMaxLength(OutboxMessage.MaxPayloadLength);
+            entity.Property(m => m.CreatedAtUtc).HasConversion(_asUtc);
+            entity.Property(m => m.SentAtUtc).HasConversion(_asUtc);
+            entity.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxLastErrorLength);
+            entity.HasIndex(m => m.SentAtUtc);
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>

@@ -185,9 +185,11 @@ public abstract class CollectionsEndpointsTests
         var quoteId = await CreateQuoteAsync(client);
         await CreateCollectionWithQuoteAsync(client, "First", quoteId);
         await CreateCollectionWithQuoteAsync(client, "Second", quoteId);
+        await factory.Services.StopOutboxRelayAsync();
 
         // Act
         var response = await client.DeleteAsync($"/api/quotes/{quoteId}");
+        await factory.Services.DispatchOutboxOnceAsync();
         await DrainCleanupQueueAsync(factory);
 
         // Assert
@@ -205,10 +207,12 @@ public abstract class CollectionsEndpointsTests
         var unused = await CreateQuoteAsync(client, "Unused");
         var used = await CreateQuoteAsync(client, "Used");
         await CreateCollectionWithQuoteAsync(client, "Favourites", used);
+        await factory.Services.StopOutboxRelayAsync();
 
         // Act
         var first = await client.DeleteAsync($"/api/quotes/{unused}");
         var second = await client.DeleteAsync($"/api/quotes/{used}");
+        await factory.Services.DispatchOutboxOnceAsync();
         await DrainCleanupQueueAsync(factory);
 
         // Assert

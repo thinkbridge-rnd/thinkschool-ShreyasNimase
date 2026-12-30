@@ -12,10 +12,10 @@ public static class AuthEndpoints
     // Verified against for unknown emails so response time doesn't reveal which emails exist.
     private static readonly string _dummyHash = BCrypt.Net.BCrypt.HashPassword("dummy-password-for-timing");
 
-    private const string RefreshCookie = "quotes_refresh";
+    private const string _refreshCookie = "quotes_refresh";
 
     // The proxy and the Angular app must send the same name.
-    private const string CsrfHeader = "X-Quotes-Auth";
+    private const string _csrfHeader = "X-Quotes-Auth";
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -52,9 +52,9 @@ public static class AuthEndpoints
         group.MapPost("/refresh", async (HttpContext http, IRefreshTokenService refreshTokens,
             IOptionsSnapshot<JwtOptions> jwt, CancellationToken ct) =>
         {
-            if (!http.Request.Headers.ContainsKey(CsrfHeader)) return MissingCsrfHeader();
+            if (!http.Request.Headers.ContainsKey(_csrfHeader)) return MissingCsrfHeader();
 
-            var token = http.Request.Cookies[RefreshCookie];
+            var token = http.Request.Cookies[_refreshCookie];
             if (string.IsNullOrEmpty(token)) return Results.NoContent();
 
             var result = await refreshTokens.RotateAsync(token, ct);
@@ -62,7 +62,7 @@ public static class AuthEndpoints
             // Invalid and ReuseDetected both give a plain 401: never tell the caller why.
             if (result.Status != RefreshStatus.Success)
             {
-                http.Response.Cookies.Delete(RefreshCookie, CookieSettings());
+                http.Response.Cookies.Delete(_refreshCookie, CookieSettings());
                 return Results.Unauthorized();
             }
 
@@ -73,13 +73,13 @@ public static class AuthEndpoints
         group.MapPost("/logout", async (HttpContext http, IRefreshTokenService refreshTokens,
             CancellationToken ct) =>
         {
-            if (!http.Request.Headers.ContainsKey(CsrfHeader)) return MissingCsrfHeader();
+            if (!http.Request.Headers.ContainsKey(_csrfHeader)) return MissingCsrfHeader();
 
             // 204 even for unknown tokens so it doesn't reveal which tokens exist.
-            var token = http.Request.Cookies[RefreshCookie];
+            var token = http.Request.Cookies[_refreshCookie];
             if (!string.IsNullOrEmpty(token)) await refreshTokens.RevokeAsync(token, ct);
 
-            http.Response.Cookies.Delete(RefreshCookie, CookieSettings());
+            http.Response.Cookies.Delete(_refreshCookie, CookieSettings());
             return Results.NoContent();
         });
 
@@ -97,10 +97,10 @@ public static class AuthEndpoints
 
     private static IResult SignedIn(HttpContext http, TokenPair tokens, TimeSpan lifetime)
     {
-        http.Response.Cookies.Append(RefreshCookie, tokens.RefreshToken, CookieSettings(lifetime));
+        http.Response.Cookies.Append(_refreshCookie, tokens.RefreshToken, CookieSettings(lifetime));
         return Results.Ok(new LoginResponse(tokens.AccessToken, tokens.ExpiresIn));
     }
 
     private static IResult MissingCsrfHeader() =>
-        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: $"The {CsrfHeader} header is required.");
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: $"The {_csrfHeader} header is required.");
 }

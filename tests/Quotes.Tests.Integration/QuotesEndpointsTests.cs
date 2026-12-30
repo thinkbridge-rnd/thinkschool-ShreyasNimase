@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Quotes.Tests.Integration.Infrastructure;
 using QuotesApi.Auth;
+using QuotesApi.Data;
 using QuotesApi.Dtos;
 
 namespace Quotes.Tests.Integration;
@@ -323,6 +326,33 @@ public abstract class QuotesEndpointsTests
 
         delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
         get.StatusCode.Should().Be(HttpStatusCode.NotFound);   // soft-deleted -> hidden by the query filter
+    }
+
+    [Fact]
+    public async Task DeleteQuote_Succeeds_WritesUnsentOutboxRow()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var client = factory.CreateAuthedClient(user);
+        var id = await CreateQuoteAsync(client);
+        await factory.Services.StopOutboxRelayAsync();
+
+        // Act
+        var response = await client.DeleteAsync($"/api/quotes/{id}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+        var rows = await db.OutboxMessages.AsNoTracking().ToListAsync();
+        var row = rows.Should().ContainSingle().Subject;
+        row.MessageId.Should().Be($"quote-deleted-{id}");
+        row.Type.Should().Be("QuoteDeleted");
+        row.Payload.Should().Be($$"""{"QuoteId":{{id}}}""");
+        row.CreatedAtUtc.Should().Be(factory.Clock.UtcNow.UtcDateTime);
+        row.SentAtUtc.Should().BeNull();
+        row.Attempts.Should().Be(0);
     }
 
     [Fact]

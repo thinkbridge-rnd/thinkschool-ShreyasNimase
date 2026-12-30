@@ -2,6 +2,7 @@ using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using QuotesApi.BackgroundJobs;
 using QuotesApi.Messaging;
+using QuotesApi.Repositories;
 
 namespace QuotesApi.Extensions;
 
@@ -19,7 +20,7 @@ public static class MessagingExtensions
             services.AddSingleton<IQuoteCleanupQueue, QuoteCleanupQueue>();
             services.AddHostedService<QuoteCleanupService>();
             services.AddSingleton<IQuoteDeletedPublisher, InMemoryQuoteDeletedPublisher>();
-            return services;
+            return services.AddOutboxRelay();
         }
 
         services.AddSingleton(_ => new ServiceBusClient(serviceBusNamespace, new DefaultAzureCredential()));
@@ -27,6 +28,15 @@ public static class MessagingExtensions
         services.AddSingleton<IQuoteDeletedPublisher, ServiceBusQuoteDeletedPublisher>();
         services.AddSingleton<QuoteDeletedHandler>();
         services.AddHostedService<QuoteDeletedConsumer>();
+        return services.AddOutboxRelay();
+    }
+
+    // Called last: hosted services stop in reverse order, so the relay stops before the queue closes.
+    private static IServiceCollection AddOutboxRelay(this IServiceCollection services)
+    {
+        services.AddScoped<IOutboxStore, OutboxStore>();
+        services.AddScoped<OutboxDispatcher>();
+        services.AddHostedService<OutboxRelay>();
         return services;
     }
 }
