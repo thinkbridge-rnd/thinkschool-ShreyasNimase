@@ -19,14 +19,7 @@ public sealed class ServiceBusQuoteDeletedPublisher(
             ContentType = "application/json"
         };
 
-        try
-        {
-            await sender.SendMessageAsync(message, limit.Token);
-            logger.LogInformation("Published QuoteDeleted for quote {QuoteId}", quoteId);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Publishing QuoteDeleted for quote {QuoteId} failed", quoteId);
-        }
+        await sender.SendMessageAsync(message, limit.Token);
+        logger.LogInformation("Published QuoteDeleted for quote {QuoteId}", quoteId);
     }
 }

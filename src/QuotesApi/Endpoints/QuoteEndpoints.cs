@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Claims;
 using QuotesApi.Auth;
 using QuotesApi.Dtos;
-using QuotesApi.Messaging;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
 using QuotesApi.Time;
@@ -53,16 +52,10 @@ public static class QuoteEndpoints
             return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
-        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, IQuoteDeletedPublisher publisher,
-            CancellationToken ct) =>
+        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
-            if (!deleted) return Results.NotFound();
-
-            // Not ct: the quote is already deleted, so a client disconnect must not drop the event.
-            await publisher.PublishAsync(id, CancellationToken.None);
-
-            return Results.NoContent();
+            return deleted ? Results.NoContent() : Results.NotFound();
         }).RequireAuthorization(Policies.CanDeleteOwnQuote);
 
         return app;

@@ -29,7 +29,7 @@ public class ServiceBusQuoteDeletedPublisherTests
     }
 
     [Fact]
-    public async Task PublishAsync_SendFails_DoesNotThrow()
+    public async Task PublishAsync_SendFails_Throws()
     {
         // Arrange
         var sender = Substitute.For<ServiceBusSender>();
@@ -42,6 +42,6 @@ public class ServiceBusQuoteDeletedPublisherTests
         var publish = () => publisher.PublishAsync(7, CancellationToken.None);
 
         // Assert
-        await publish.Should().NotThrowAsync();
+        await publish.Should().ThrowAsync<ServiceBusException>();
     }
 }

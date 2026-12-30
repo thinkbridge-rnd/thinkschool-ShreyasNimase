@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using Azure.Messaging.ServiceBus;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using QuotesApi.Data;
 using QuotesApi.Dtos;
 using QuotesApi.Messaging;
 
@@ -29,12 +31,21 @@ public class QuoteDeletedPublishingTests
         client.DefaultRequestHeaders.Authorization =
             factory.CreateAuthedClient(user).DefaultRequestHeaders.Authorization;
         var created = await client.PostAsJsonAsync("/api/quotes", new CreateQuoteRequest("Ada", "Hello"));
+        // Two hosts share this database, and each runs a relay.
+        await factory.Services.StopOutboxRelayAsync();
+        await failing.Services.StopOutboxRelayAsync();
 
         // Act
         var response = await client.DeleteAsync(created.Headers.Location);
+        await failing.Services.DispatchOutboxOnceAsync();
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var scope = failing.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuoteDbContext>();
+        var row = await db.OutboxMessages.AsNoTracking().SingleAsync();
+        row.SentAtUtc.Should().BeNull();
+        row.Attempts.Should().Be(1);
     }
 
     [Fact]

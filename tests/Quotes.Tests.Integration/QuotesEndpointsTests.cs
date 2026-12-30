@@ -336,6 +336,7 @@ public abstract class QuotesEndpointsTests
         var user = await factory.CreateUserAsync("ada@test.local", _password);
         var client = factory.CreateAuthedClient(user);
         var id = await CreateQuoteAsync(client);
+        await factory.Services.StopOutboxRelayAsync();
 
         // Act
         var response = await client.DeleteAsync($"/api/quotes/{id}");
