@@ -7,8 +7,9 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - Week 3 adds an Angular 21 frontend in `frontend/quotes-web/` that consumes this API. The "Frontend (Angular)" section below applies there; the C# sections apply to the API.
 - ASP.NET Core 10 minimal API (Quotes API) with EF Core. SDK pinned in `global.json`.
 - Aggregates: `Quote`, `Collection` (with `CollectionItem` value object). Also `User` and `RefreshToken`.
+- Outbox (`Messaging/OutboxRelay.cs`): a delete saves an `OutboxMessages` row in the same transaction, and the relay publishes it every 5 seconds. See "Outbox" in `docs/quotes-api.md`.
 - Background job (`BackgroundJobs/`): a deleted quote's id goes on an in-memory `Channel`, and `QuoteCleanupService` removes it from collections. See "Background job" in `docs/quotes-api.md`.
-- Service Bus (`Messaging/`): used instead of the `Channel` only when `ServiceBus:Namespace` is set. A delete publishes `QuoteDeleted` to the topic `quote-events`; `cleanup` (two competing workers) and `audit` consume it. The deployed app uses it. See "Service Bus" in `docs/quotes-api.md`.
+- Service Bus (`Messaging/`): used instead of the `Channel` only when `ServiceBus:Namespace` is set. The relay publishes `QuoteDeleted` to the topic `quote-events`; `cleanup` (two competing workers) and `audit` consume it. The deployed app uses it. See "Service Bus" in `docs/quotes-api.md`.
 - Auth: self-issued HS256 JWT with rotating refresh tokens (in an `HttpOnly` cookie), plus Entra ID as a second issuer.
 - Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
 - The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
@@ -96,7 +97,9 @@ npm start
 
 ## Background work
 
-- Queue a job only after the change is saved.
+- Write an outbox row in the same `SaveChangesAsync` as the change. Only `OutboxRelay` publishes or queues.
+- A publisher must throw when it fails: the relay marks a row sent when nothing was thrown.
+- Register the relay last: hosted services stop in reverse order, so it stops before the queue closes.
 - Jobs use the worker's own token, never `stoppingToken`, so queued jobs can finish at shutdown.
 - The 20 second drain limit must stay under the host's and Container Apps' 30 second shutdown timeout.
 - Catch and log job errors: an unhandled exception in a `BackgroundService` stops the app.
@@ -105,7 +108,6 @@ npm start
 
 ### Service Bus
 
-- Publish only after the change is saved, not with the request's token. A publish failure is logged and never fails the request.
 - Keep `MessageId` the same for the same event (`quote-deleted-{id}`): the dedupe depends on it.
 - Save the `ProcessedMessages` row and the handler's changes in one `SaveChangesAsync`. Its key is `Subscription` + `MessageId`.
 - Dead-letter a message that can never succeed; abandon one that might.
@@ -153,6 +155,7 @@ npm start
 - Stack: xUnit everywhere. FluentAssertions in Unit, Integration and E2E (the Domain project uses plain xUnit asserts). NSubstitute in Unit only.
 - Integration tests boot the real app with `WebApplicationFactory` (`SqliteQuotesApiFactory` or `SqlServerQuotesApiFactory`). Each test creates its own factory, so each gets a fresh database. `IClock` is swapped for `FakeClock`.
 - The background worker runs during integration tests, so `SqliteQuotesApiFactory` uses a database file; don't go back to one shared connection. To wait for jobs, stop the worker (it drains) instead of polling.
+- The outbox relay also runs in integration tests. A test that depends on outbox rows calls `StopOutboxRelayAsync()`, then `DispatchOutboxOnceAsync()`.
 - Every test factory must set `ServiceBus:Namespace` to an empty string (`QuotesApiFactory` and `TestAuth` do). `TestAuth` runs as `Development` and loads user-secrets, so without it tests send real messages.
 - After changing background work, run the full suite several times: timing failures don't show on every run.
 - Tag tests that need a provider with `[Trait("Db", "Sqlite")]` or `[Trait("Db", "SqlServer")]`, and E2E with `[Trait("Category", "E2E")]`.

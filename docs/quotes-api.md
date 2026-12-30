@@ -178,7 +178,7 @@ First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/da
 | GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
-| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). A [background job](#background-job), or [Service Bus](#service-bus) when configured, then removes it from collections | 204                     | 401, 403, 404 |
+| DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). The event is saved in the [outbox](#outbox); a [background job](#background-job), or [Service Bus](#service-bus) when configured, then removes the quote from collections | 204                     | 401, 403, 404 |
 | POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
 | GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
 | POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
@@ -427,20 +427,47 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/log
 curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"author":"Grace Hopper","text":"The most dangerous phrase in the language is: we''ve always done it this way."}'
 ```
 
+## Outbox
+
+A delete has to do two things: mark the quote deleted and tell the rest of the system. If the app published directly after
+the save, a crash in between would lose the event. Instead, the delete and an `OutboxMessages` row are saved in one
+`SaveChangesAsync`, so both are committed or neither is.
+
+```
+DELETE /api/quotes/{id} -> one save: IsDeleted = true + OutboxMessages row -> 204
+OutboxRelay (every 5 s) -> read unsent rows -> publish -> set SentAtUtc
+```
+
+`OutboxRelay` is the only publisher. Each pass takes up to 20 unsent rows, oldest first, and saves after each one. A failed
+publish adds to `Attempts`, stores the exception type in `LastError` and is tried again on the next pass.
+
+**Delivery is at least once:** a crash after the publish but before `SentAtUtc` is saved sends the same message again. The
+repeat has no extra effect, because the consumers are idempotent.
+
+| Crash point | After a restart |
+| --- | --- |
+| Before the save | Nothing happened: the quote is not deleted and there is no row |
+| After the save, before the publish | The row is unsent, so the relay publishes it |
+| After the publish, before `SentAtUtc` is saved | The row is unsent, so it is published again with the same `MessageId` |
+
+**Limits:** collections are cleaned up to about 5 seconds after the delete. Sent rows are never purged. Failing rows are
+retried forever, and 20 of them would hold up newer ones. Two app instances can send the same row twice. With the
+in-memory queue, a row counts as sent once the job is queued, so a crash before the job runs still loses it.
+
 ## Background job
 
 This is the default. When `ServiceBus:Namespace` is set, [Service Bus](#service-bus) replaces it.
 
 A deleted quote is only marked `IsDeleted`, so collections would keep its entry and it would still count toward the
-50-item limit. `DELETE /api/quotes/{id}` puts the id on an in-memory queue (a bounded `Channel<int>`, 100) and returns
-204. `QuoteCleanupService`, a `BackgroundService`, then removes the entry from each collection.
+50-item limit. The [outbox](#outbox) relay puts the id on an in-memory queue (a bounded `Channel<int>`, 100).
+`QuoteCleanupService`, a `BackgroundService`, then removes the entry from each collection.
 
 **Shutdown:** `StopAsync` closes the queue and starts a 20 second timer. Queued jobs still finish, because they use the
 worker's own token rather than `stoppingToken`. At the limit the current job is cancelled and the number still waiting
 is logged.
 
-**Limits:** a crash loses waiting jobs, each app instance has its own queue, and a full queue drops the job with a
-warning. A failed job is logged and not retried, except after a concurrency conflict (3 attempts in total).
+**Limits:** a crash loses waiting jobs, and each app instance has its own queue. When the queue is full, the outbox row
+stays unsent and the relay tries again. A failed job is logged and not retried, except after a concurrency conflict (3 attempts in total).
 
 | Option | Use it for | Survives a restart |
 | --- | --- | --- |
@@ -452,13 +479,14 @@ Use Hangfire over a hosted service when a job must survive restarts, or needs re
 
 ## Service Bus
 
-Optional. With `ServiceBus:Namespace` set, a delete publishes `QuoteDeleted` to the topic `quote-events` instead of using
-the in-memory queue. The deployed app sets it (since 2026-12-29); by default a local run does not.
+Optional. With `ServiceBus:Namespace` set, the [outbox](#outbox) relay publishes `QuoteDeleted` to the topic
+`quote-events` instead of using the in-memory queue. The deployed app sets it (since 2026-12-29); by default a local run
+does not. The outbox itself is not deployed yet: until the next `azd deploy`, the live app publishes directly.
 
 ```
-DELETE /api/quotes/{id} -> save -> topic quote-events
-                                   |-- cleanup: two competing workers remove the quote from collections
-                                   `-- audit:   one worker writes a log line
+OutboxRelay -> topic quote-events
+               |-- cleanup: two competing workers remove the quote from collections
+               `-- audit:   one worker writes a log line
 ```
 
 **Setup:** a Standard namespace (Basic has no topics) with the topic `quote-events` and the subscriptions `cleanup` and
@@ -466,7 +494,8 @@ DELETE /api/quotes/{id} -> save -> topic quote-events
 `DefaultAzureCredential` and needs the roles Azure Service Bus Data Sender and Data Receiver. Being Owner is not enough.
 
 The namespace is in its own resource group, `rg-quotes-servicebus-dev`. It and the app identity's two roles were created by
-hand, not by Bicep. Without the roles a delete still returns 204, but the event is lost and collections are not cleaned.
+hand, not by Bicep. Without the roles a delete still returns 204, but its outbox row stays unsent and collections are not
+cleaned until the roles are fixed.
 
 To use Service Bus in a local run, use a separate namespace from the deployed app:
 
@@ -474,8 +503,8 @@ To use Service Bus in a local run, use a separate namespace from the deployed ap
 dotnet user-secrets set "ServiceBus:Namespace" "<namespace>.servicebus.windows.net" --project src/QuotesApi
 ```
 
-**Publishing:** happens after the delete is saved, with a 10 second limit. A failure is logged and the caller still gets
-204. A timeout does not prove the message was not sent: the broker may have accepted it.
+**Publishing:** only the outbox relay publishes, with a 10 second limit per message. A failure never reaches the caller:
+the relay logs it and tries again. A timeout does not prove the message was not sent: the broker may have accepted it.
 
 **Idempotency:** Service Bus can deliver a message more than once. `MessageId` is always `quote-deleted-{id}`, and the
 `ProcessedMessages` table (key: `Subscription` + `MessageId`) records what is done. `cleanup` saves that row and the
@@ -493,8 +522,7 @@ To read it in the portal: topic > subscription > Service Bus Explorer > Dead-let
 
 **Shutdown:** the processors stop and wait for running messages, which have a 20 second limit.
 
-**Limits:** there is no outbox, so a crash between the delete and the publish loses the event. Nothing purges
-`ProcessedMessages` or the dead-letter queues. Every API using the same namespace competes for the same messages, so don't
+**Limits:** nothing purges `ProcessedMessages` or the dead-letter queues. Every API using the same namespace competes for the same messages, so don't
 point a local API at the deployed app's namespace. To switch Service Bus off, remove `ServiceBus__Namespace` from
 `infra/resources.bicep` and run `azd provision`; the app then uses the in-memory queue.
 
@@ -627,7 +655,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the Service Bus publisher and handlers (repeats, failures, dead-lettering), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the outbox (saved with the delete, retries, a failed save after the publish), the Service Bus publisher and handlers (repeats, failures, dead-lettering), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -704,6 +732,7 @@ src/QuotesApi/
 ├── Program.cs                         # startup: registers services, migrates, maps endpoints + /health
 ├── QuotesApi.csproj                   # packages + container image settings (PublishContainer)
 ├── Data/QuoteDbContext.cs             # the model; SQLite migrations in Migrations/
+├── Data/OutboxMessage.cs              # an event waiting to be published, saved with the delete
 ├── Data/ProcessedMessage.cs           # which message each subscription has already handled
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
@@ -721,7 +750,7 @@ src/QuotesApi/
 ├── Repositories/                      # hide EF Core from the endpoints
 ├── BackgroundJobs/QuoteCleanupQueue.cs   # bounded in-memory queue of deleted quote ids
 ├── BackgroundJobs/QuoteCleanupService.cs # removes them from collections; drains on shutdown (20 s limit)
-├── Messaging/                         # QuoteDeleted: publishers, Service Bus consumer, message handler
+├── Messaging/                         # QuoteDeleted: outbox relay and dispatcher, publishers, Service Bus consumer, message handler
 ├── Middleware/GlobalExceptionHandler.cs # exceptions to ProblemDetails
 ├── Time/                              # IClock and SystemClock
 ├── Dtos/AuthDtos.cs                   # LoginRequest / LoginResponse (snake_case JSON)
@@ -759,7 +788,8 @@ tests/
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
 │   ├── BackgroundJobs/                # the cleanup worker: draining, errors, retry, shutdown limit
-│   ├── Messaging/                     # publisher, handlers, repeated messages, dead-lettering
+│   ├── Messaging/                     # outbox dispatcher and relay, publishers, handlers, repeated messages, dead-lettering
+│   ├── Repositories/                  # the delete and its outbox row are saved together
 │   ├── Proxy/                         # the proxy Function: allowed routes, which token and cookie are sent, 502/504
 │   └── Auth/                          # Jwt/Entra options validators, TokenService, RefreshTokenService
 ├── Quotes.Tests.Integration/
