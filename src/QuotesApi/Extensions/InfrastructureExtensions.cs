@@ -44,6 +44,7 @@ public static class InfrastructureExtensions
         services.AddProblemDetails();
         services.AddSingleton<IClock, SystemClock>();
         services.AddQuoteDeletedMessaging(configuration);
+        services.AddQuoteCaching(configuration);
 
         return services;
     }

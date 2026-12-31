@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
@@ -19,6 +20,7 @@ public static class TelemetryExtensions
 
         var otel = services.AddOpenTelemetry()
             .ConfigureResource(r => r.AddService("quotes-api"))
+            .WithMetrics(m => m.AddMeter(SourceName))
             .WithTracing(t =>
             {
                 t.AddSource(SourceName)

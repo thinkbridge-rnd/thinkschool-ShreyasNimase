@@ -1,0 +1,6 @@
+# Local Redis for the cache. Start: docker compose -f docker-compose.redis.yml up -d   API setting: ConnectionStrings:Redis=127.0.0.1:6379
+services:
+  redis:
+    image: redis:8.12.2-alpine
+    ports:
+      - "127.0.0.1:6379:6379"   # no password, so this machine only

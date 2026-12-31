@@ -32,6 +32,7 @@ public static class TestAuth
                 builder.UseSetting("KeyVault:Uri", "");
                 builder.UseSetting("ApplicationInsights:ConnectionString", "");
                 builder.UseSetting("ServiceBus:Namespace", "");
+                builder.UseSetting("ConnectionStrings:Redis", "");
                 if (configureServices is not null)
                     builder.ConfigureTestServices(configureServices);
             });
