@@ -1,7 +1,9 @@
 import { DatePipe } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   effect,
@@ -12,9 +14,10 @@ import {
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { EMPTY, catchError, map, of, switchMap } from 'rxjs';
 
+import { Auth } from '../../../core/auth/auth';
 import { toAppError } from '../../../core/errors/app-error';
 import { scrollAreaOf } from '../../../shared/ui/scroll-area';
 import { Toast, ToastTone } from '../../../shared/ui/toast/toast';
@@ -34,6 +37,12 @@ interface DetailResult {
   id: number;
   attempt: number;
   state: DetailState;
+}
+
+interface Deletion {
+  id: number;
+  deleting: boolean;
+  error: string;
 }
 
 // The API's quote id is a C# int.
@@ -68,10 +77,16 @@ export class QuoteDetail {
   private readonly api = inject(QuotesApi);
   private readonly store = inject(QuotesStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  protected readonly auth = inject(Auth);
+  private destroyed = false;
 
   readonly quoteId = input.required<string>();
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly deleteButton = viewChild<ElementRef<HTMLButtonElement>>('deleteButton');
+  private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
 
   readonly id = computed(() => parseQuoteId(this.quoteId()));
 
@@ -140,13 +155,21 @@ export class QuoteDetail {
     return quote === null ? null : parseUtc(quote.createdAtUtc);
   });
 
+  private readonly pendingDeletion = signal<Deletion | null>(null);
+
+  // Belongs to one quote, so it never shows on another.
+  readonly deletion = computed(() => {
+    const deletion = this.pendingDeletion();
+    return deletion?.id === this.id() ? deletion : null;
+  });
+
   // Errors are announced by their own role="alert", so they are not repeated here.
   readonly statusText = computed(() => {
     switch (this.status()) {
       case 'loading':
         return 'Loading quote…';
       case 'success':
-        return 'Quote loaded';
+        return this.deletion()?.deleting ? 'Deleting quote…' : 'Quote loaded';
       default:
         return '';
     }
@@ -154,6 +177,7 @@ export class QuoteDetail {
 
   constructor() {
     const title = inject(Title);
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
     effect(() => {
       const quote = this.quote();
       title.setTitle(quote ? `Quote by ${quote.author}` : 'Quote');
@@ -170,6 +194,65 @@ export class QuoteDetail {
 
   retry(): void {
     this.attempt.update((n) => n + 1);
+  }
+
+  askDelete(id: number): void {
+    this.pendingDeletion.set({ id, deleting: false, error: '' });
+    this.focusAfterRender(this.cancelButton);
+  }
+
+  cancelDelete(): void {
+    if (this.deletion()?.deleting) {
+      return;
+    }
+    this.pendingDeletion.set(null);
+    this.focusAfterRender(this.deleteButton);
+  }
+
+  confirmDelete(): void {
+    const deletion = this.deletion();
+    if (deletion === null || deletion.deleting) {
+      return;
+    }
+    const { id } = deletion;
+    this.pendingDeletion.set({ id, deleting: true, error: '' });
+    // Not tied to the component: the list must be updated even if the page is left.
+    this.api.delete(id).subscribe({
+      next: () => this.afterDelete(id),
+      error: (error: unknown) => {
+        const { kind, message } = toAppError(error);
+        // Already gone is the result the user asked for.
+        if (kind === 'notFound') {
+          this.afterDelete(id);
+          return;
+        }
+        if (this.pendingDeletion()?.id !== id) {
+          return;
+        }
+        this.pendingDeletion.set({
+          id,
+          deleting: false,
+          error: kind === 'forbidden' ? 'You can only delete quotes you added.' : message,
+        });
+      },
+    });
+  }
+
+  private afterDelete(id: number): void {
+    if (this.destroyed) {
+      // The list may already be on screen, and invalidate() alone would leave it blank.
+      this.store.load();
+      return;
+    }
+    this.store.invalidate();
+    if (this.id() === id) {
+      this.store.showNotice('Quote deleted.');
+      void this.router.navigate(['/']);
+    }
+  }
+
+  private focusAfterRender(button: () => ElementRef<HTMLButtonElement> | undefined): void {
+    afterNextRender(() => button()?.nativeElement.focus(), { injector: this.injector });
   }
 
   async copy(quote: Quote): Promise<void> {

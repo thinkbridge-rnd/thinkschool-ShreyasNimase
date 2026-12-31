@@ -2,8 +2,10 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
+import { Auth } from '../../../core/auth/auth';
+import { fakeToken } from '../../../core/auth/fake-token';
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
@@ -270,7 +272,9 @@ describe('QuoteDetail', () => {
 
     await clickCopy(writeText);
 
-    expect(writeText).toHaveBeenCalledExactlyOnceWith('“The engine weaves patterns.” — Ada Lovelace');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      '“The engine weaves patterns.” — Ada Lovelace',
+    );
     expect(toastText()).toBe('Quote copied.');
     expect(el().querySelector('.toast--notice')).toBeNull();
   });
@@ -384,5 +388,150 @@ describe('QuoteDetail', () => {
 
     expect(cmp.state()).toEqual({ status: 'success', quote: quoteB });
     expect(alertEl()).toBeNull();
+  });
+
+  function signIn(): void {
+    TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
+    http
+      .expectOne('/api/auth/login')
+      .flush({ access_token: fakeToken('ada@quotes.local'), expires_in: 900 });
+  }
+
+  function button(selector: string): HTMLButtonElement | null {
+    return el().querySelector<HTMLButtonElement>(selector);
+  }
+
+  async function click(selector: string): Promise<void> {
+    button(selector)?.click();
+    await fixture.whenStable();
+  }
+
+  async function openSignedIn(): Promise<void> {
+    setup();
+    signIn();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+  }
+
+  function spyOnNavigate() {
+    return vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  }
+
+  function deleteError(): Element | null {
+    return el().querySelector('.detail__delete-error');
+  }
+
+  it('render_signedOut_hasNoDeleteButton', async () => {
+    setup();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    expect(button('.detail__delete')).toBeNull();
+  });
+
+  it('askDelete_clickedThenCancelled_sendsNothingAndMovesFocus', async () => {
+    await openSignedIn();
+    document.body.appendChild(el());
+
+    await click('.detail__delete');
+    const focusedOnAsk = document.activeElement?.textContent?.trim();
+    await click('.detail__confirm-cancel');
+    const focusedOnCancel = document.activeElement;
+    const deleteButton = button('.detail__delete');
+    el().remove();
+
+    expect(focusedOnAsk).toBe('Cancel');
+    expect(focusedOnCancel).toBe(deleteButton);
+    expect(el().querySelector('.detail__confirm')).toBeNull();
+    http.expectNone('/api/quotes/1');
+  });
+
+  it('confirmDelete_clickedTwice_sendsOneRequest', async () => {
+    await openSignedIn();
+    await click('.detail__delete');
+
+    await click('.detail__confirm-delete');
+    await click('.detail__confirm-delete');
+    await click('.detail__confirm-cancel');
+
+    const req = http.expectOne('/api/quotes/1');
+    expect(req.request.method).toBe('DELETE');
+    expect(button('.detail__confirm-delete')?.getAttribute('aria-disabled')).toBe('true');
+    expect(statusEl()?.textContent).toContain('Deleting quote');
+  });
+
+  it.each([
+    [204, 'No Content'],
+    [404, 'Not Found'],
+  ])('confirmDelete_quoteGone_invalidatesListAndGoesHome (%s)', async (status, statusText) => {
+    await openSignedIn();
+    const store = TestBed.inject(QuotesStore);
+    seedStore([quoteA]);
+    const navigate = spyOnNavigate();
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+
+    http.expectOne('/api/quotes/1').flush(null, { status, statusText });
+    await fixture.whenStable();
+
+    expect(store.status()).toBe('idle');
+    expect(store.takeNotice()).toBe('Quote deleted.');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/']);
+  });
+
+  it.each([
+    [403, 'You can only delete quotes you added.'],
+    [500, 'Something went wrong on our side. Please try again.'],
+  ])('confirmDelete_refused_showsMessageAndStays (%s)', async (status, message) => {
+    await openSignedIn();
+    const navigate = spyOnNavigate();
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+
+    http.expectOne('/api/quotes/1').flush('secret', { status, statusText: 'Refused' });
+    await fixture.whenStable();
+
+    expect(deleteError()?.textContent?.trim()).toBe(message);
+    expect(deleteError()?.getAttribute('role')).toBe('alert');
+    expect(button('.detail__confirm-delete')?.getAttribute('aria-disabled')).toBe('false');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('confirmDelete_anotherQuoteOpened_doesNotCarryStateOrNavigate', async () => {
+    await openSignedIn();
+    const navigate = spyOnNavigate();
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+    const pending = http.expectOne('/api/quotes/1');
+
+    await open('2');
+    http.expectOne('/api/quotes/2').flush(quoteB);
+    await fixture.whenStable();
+    pending.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+
+    expect(el().querySelector('.detail__confirm')).toBeNull();
+    expect(button('.detail__delete')).not.toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(TestBed.inject(QuotesStore).takeNotice()).toBe('');
+  });
+
+  it('confirmDelete_pageLeftBeforeResponse_reloadsListWithoutNavigating', async () => {
+    await openSignedIn();
+    seedStore([quoteA]);
+    const navigate = spyOnNavigate();
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+    const pending = http.expectOne('/api/quotes/1');
+
+    fixture.destroy();
+    pending.flush(null, { status: 204, statusText: 'No Content' });
+
+    // The list may already be on screen, so it is reloaded rather than only marked stale.
+    http.expectOne((r) => r.url === '/api/quotes').flush([]);
+    expect(TestBed.inject(QuotesStore).quotes()).toEqual([]);
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

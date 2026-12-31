@@ -32,13 +32,52 @@
           <span aria-hidden="true">·</span>
           <span>ID: {{ q.id }}</span>
         </p>
-        <button type="button" class="btn btn--secondary detail__copy" (click)="copy(q)">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
-            <rect x="9" y="9" width="11" height="11" rx="2" />
-            <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-          </svg>
-          Copy Quote
-        </button>
+        <div class="detail__actions">
+          <button type="button" class="btn btn--secondary detail__copy" (click)="copy(q)">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+            </svg>
+            Copy Quote
+          </button>
+          @if (auth.isSignedIn() && !deletion()) {
+            <button
+              #deleteButton
+              type="button"
+              class="btn detail__danger detail__delete"
+              (click)="askDelete(q.id)"
+            >
+              Delete Quote
+            </button>
+          }
+        </div>
+
+        @if (auth.isSignedIn() && deletion(); as pending) {
+          <div class="detail__confirm" role="group" aria-labelledby="delete-question">
+            <p id="delete-question">Delete this quote?</p>
+            <button
+              type="button"
+              class="btn detail__danger detail__confirm-delete"
+              [attr.aria-disabled]="pending.deleting"
+              (click)="confirmDelete()"
+            >
+              {{ pending.deleting ? 'Deleting…' : 'Delete' }}
+            </button>
+            <button
+              #cancelButton
+              type="button"
+              class="btn btn--secondary detail__confirm-cancel"
+              [attr.aria-disabled]="pending.deleting"
+              (click)="cancelDelete()"
+            >
+              Cancel
+            </button>
+          </div>
+        }
+        <!-- Outside the signed-in blocks: a lost session must still explain the failure. -->
+        @if (deletion()?.error; as message) {
+          <p role="alert" class="detail__delete-error">{{ message }}</p>
+        }
       }
     </article>
   }

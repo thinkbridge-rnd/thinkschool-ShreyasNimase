@@ -26,6 +26,10 @@ export class QuotesApi {
     return this.http.post<Quote>('/api/quotes', quote);
   }
 
+  delete(id: number): Observable<void> {
+    return this.http.delete<void>(`/api/quotes/${id}`);
+  }
+
   getQuote(id: number): Observable<Quote> {
     return this.http.get<Quote>(`/api/quotes/${id}`);
   }
