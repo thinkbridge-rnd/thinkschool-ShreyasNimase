@@ -40,6 +40,21 @@ describe('QuotesApi', () => {
     http.verify();
   });
 
+  it('delete_idGiven_sendsDeleteForThatQuote', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(QuotesApi);
+    const http = TestBed.inject(HttpTestingController);
+
+    api.delete(7).subscribe();
+
+    const req = http.expectOne('/api/quotes/7');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    http.verify();
+  });
+
   it('getQuote_idGiven_requestsThatQuoteById', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
