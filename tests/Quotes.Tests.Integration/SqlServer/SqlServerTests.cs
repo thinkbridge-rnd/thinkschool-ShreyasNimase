@@ -45,3 +45,9 @@ public sealed class SqlServerHealthEndpointTests(SqlServerContainerFixture db) :
 {
     protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
 }
+
+[Collection(SqlServerCollection.Name), Trait("Db", "SqlServer")]
+public sealed class SqlServerQuoteListCacheTests(SqlServerContainerFixture db) : QuoteListCacheTests
+{
+    protected override QuotesApiFactory CreateFactory() => new SqlServerQuotesApiFactory(db.ConnectionString);
+}

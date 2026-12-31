@@ -427,6 +427,38 @@ $token = (Invoke-RestMethod -Method Post -Uri http://localhost:5011/api/auth/log
 curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"author":"Grace Hopper","text":"The most dangerous phrase in the language is: we''ve always done it this way."}'
 ```
 
+## Cache
+
+`GET /api/quotes` is cached with `HybridCache` when `search` is empty and `page` is 10 or less. Searches and later pages
+always read the database, so anonymous input can't fill the cache.
+
+```
+memory (10 s, per instance) -> Redis (30 s, shared) -> database
+```
+
+- The key is `quotes:list:{page}:{size}`. Every entry has the tag `quotes`, which a create or delete invalidates.
+- Concurrent misses for one key on one instance run one database load.
+- Redis is used only when `ConnectionStrings:Redis` is set. Otherwise the cache is memory only. The deployed app has no
+  Redis.
+- The `QuotesApi` meter counts `quotes.list.requests` and `quotes.list.loads`. They are not sent to the local trace
+  dashboard; read them with `dotnet-counters`.
+
+To run with Redis, from the repo root:
+
+```
+docker compose -f ops/docker-compose.redis.yml up -d
+$env:ConnectionStrings__Redis = "127.0.0.1:6379"
+dotnet run --project src/QuotesApi
+```
+
+**Limits:** another instance can show old data until its copy expires, and a change made directly in the database shows
+only after expiry. With Redis stopped, requests still succeed, but one that has to reload can wait for the 5 second Redis
+timeout.
+
+**Measured locally** (about 10,000 quotes, 50 users for 60 s, median of three runs): p99 went from 226 ms to 32 ms,
+requests/sec from 951 to 5946 and database queries/sec from about 1900 to about 0.9, with a 99.99% hit rate. 100
+simultaneous requests on an empty cache ran 1 database load instead of 100. The scripts are in `ops/loadtest/`.
+
 ## Outbox
 
 A delete has to do two things: mark the quote deleted and tell the rest of the system. If the app published directly after

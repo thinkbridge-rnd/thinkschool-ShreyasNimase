@@ -17,6 +17,12 @@ identity (no password to store), and the Application Insights connection string 
 `KeyVault:Uri`. Tests use a fixed throwaway key set in code and run as `Testing`, so they never read user-secrets or call Azure.
 The Entra `TenantId` and `ClientId` in `appsettings.json` are identifiers, not secrets.
 
+## Redis
+
+`ConnectionStrings:Redis` turns on the Redis level of the [list cache](quotes-api.md#cache), for example
+`127.0.0.1:6379` with `ops/docker-compose.redis.yml`. Empty means memory only. A Redis password would make the value a
+secret, so it would go in user-secrets or Key Vault.
+
 ## Proxy Function settings
 
 `src/QuotesProxy` has its own app settings on `func-quotes-proxy-sn01`. None is a password or key:

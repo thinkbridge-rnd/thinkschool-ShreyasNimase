@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using QuotesApi.Auth;
+using QuotesApi.Caching;
 using QuotesApi.Dtos;
 using QuotesApi.Models;
 using QuotesApi.Repositories;
@@ -14,8 +15,8 @@ public static class QuoteEndpoints
     {
         var group = app.MapGroup("/api/quotes");
 
-        group.MapGet("/", async (IQuoteRepository repo, HttpResponse response, CancellationToken ct,
-            string? search = null, int page = 1, int size = 10) =>
+        group.MapGet("/", async (IQuoteRepository repo, QuoteListCache cache, HttpResponse response,
+            CancellationToken ct, string? search = null, int page = 1, int size = 10) =>
         {
             search = search?.Trim();
             var errors = new Dictionary<string, string[]>();
@@ -23,6 +24,14 @@ public static class QuoteEndpoints
             if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
             if (search?.Length > 100) errors["search"] = ["search must be 100 characters or fewer."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            // Search and deep pages are anonymous input, so they are not cached.
+            if (string.IsNullOrEmpty(search) && page <= 10)
+            {
+                var cached = await cache.GetPageAsync(page, size);
+                response.Headers["X-Total-Count"] = cached.Total.ToString(CultureInfo.InvariantCulture);
+                return Results.Ok(cached.Items);
+            }
 
             var (quotes, total) = await repo.GetPageAsync(search, page, size, ct);
             response.Headers["X-Total-Count"] = total.ToString(CultureInfo.InvariantCulture);
@@ -36,7 +45,7 @@ public static class QuoteEndpoints
         }).AllowAnonymous();
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
-            IClock clock, ClaimsPrincipal user, CancellationToken ct) =>
+            IClock clock, ClaimsPrincipal user, QuoteListCache cache, CancellationToken ct) =>
         {
             // Owner comes from the signed token, never the request body.
             var result = Quote.Create(request.Author, request.Text, clock.UtcNow.UtcDateTime, user.UserId);
@@ -49,13 +58,19 @@ public static class QuoteEndpoints
             }
 
             var quote = await repo.AddAsync(result.Quote!, ct);
+            // The change is saved, so a client disconnect must not skip this.
+            await cache.InvalidateAsync(CancellationToken.None);
             return Results.Created($"/api/quotes/{quote.Id}", QuoteResponse.From(quote));
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
-        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
+        group.MapDelete("/{id:int}", async (int id, IQuoteRepository repo, QuoteListCache cache, CancellationToken ct) =>
         {
             var deleted = await repo.DeleteAsync(id, ct);
-            return deleted ? Results.NoContent() : Results.NotFound();
+            if (!deleted) return Results.NotFound();
+
+            // The change is saved, so a client disconnect must not skip this.
+            await cache.InvalidateAsync(CancellationToken.None);
+            return Results.NoContent();
         }).RequireAuthorization(Policies.CanDeleteOwnQuote);
 
         return app;
