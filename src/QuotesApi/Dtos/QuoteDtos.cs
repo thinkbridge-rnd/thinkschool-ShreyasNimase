@@ -10,3 +10,5 @@ public record QuoteResponse(int Id, string Author, string Text, DateTime Created
 }
 
 public record CollectionResponse(int Id, string Name, IReadOnlyList<QuoteResponse> Quotes);
+
+public record CollectionSummaryResponse(int Id, string Name, IReadOnlyList<int> QuoteIds);

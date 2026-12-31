@@ -22,6 +22,10 @@ Content-Type: application/json
 
 { "name": "ab" }
 
+### List your collections, with the ids of their quotes
+GET {{host}}/api/collections
+Authorization: Bearer {{accessToken}}
+
 ### Read your collection, with its quotes
 GET {{host}}/api/collections/{{collectionId}}
 Authorization: Bearer {{accessToken}}

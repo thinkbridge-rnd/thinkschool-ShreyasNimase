@@ -118,7 +118,12 @@ public static class AuthExtensions
             .AddPolicy(Policies.CanReadOwnCollection, p => p
                 .RequireAuthenticatedUser()
                 .RequireAssertion(ctx => HasUserId(ctx.User))
-                .AddRequirements(new CollectionOwnerRequirement()));
+                .AddRequirements(new CollectionOwnerRequirement()))
+
+            // No owner requirement: this route has no {id}, so CollectionOwnerHandler would always refuse.
+            .AddPolicy(Policies.CanListOwnCollections, p => p
+                .RequireAuthenticatedUser()
+                .RequireAssertion(ctx => HasUserId(ctx.User)));
 
         services.AddHttpContextAccessor();
         services.AddScoped<IClaimsTransformation, EntraUserClaimsTransformation>();

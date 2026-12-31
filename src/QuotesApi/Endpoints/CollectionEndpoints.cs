@@ -25,6 +25,13 @@ public static class CollectionEndpoints
             return Results.Created($"/api/collections/{collection.Id}", collection);
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
+        group.MapGet("/", async (ICollectionRepository repo, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var collections = await repo.GetByOwnerAsync(user.UserId!.Value, ct);   // the policy requires a user id
+            return Results.Ok(collections.Select(c =>
+                new CollectionSummaryResponse(c.Id, c.Name, [.. c.Items.Select(i => i.QuoteId)])));
+        }).RequireAuthorization(Policies.CanListOwnCollections);
+
         group.MapGet("/{id:int}", async (int id, ICollectionRepository repo, IQuoteRepository quotes,
             CancellationToken ct) =>
         {
