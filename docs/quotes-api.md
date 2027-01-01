@@ -693,12 +693,13 @@ Strategies, outermost first (Polly runs the first one added as the outermost):
 
 | Strategy | Setting (`"Resilience"` in `appsettings.json`) | Does |
 | -------- | ---------------------------------------------- | ---- |
+| Bulkhead | `MaxConcurrentRequests` 10, `QueueLimit` 0 | at most 10 calls at once; an extra call fails at once with `RateLimiterRejectedException`, logged by Polly (Error) |
 | Total timeout | `TotalTimeout` `00:00:10` | caps the whole call, retries included |
 | Retry | `MaxRetryAttempts` 3, `RetryBaseDelay` `00:00:01` | exponential backoff with jitter on 5xx, 408, 429, `HttpRequestException`, attempt timeout; logs `Retry {Attempt} for {Client} after {Delay}ms: {Outcome}` (Warning) |
-| Circuit breaker | `FailureRatio` 0.5, `SamplingDuration` `00:00:30`, `MinimumThroughput` 10, `BreakDuration` `00:00:15` | opens at 50% failures in 30 s; logs opened (Error) and closed (Information) |
+| Circuit breaker | `FailureRatio` 0.5, `SamplingDuration` `00:00:30`, `MinimumThroughput` 10, `BreakDuration` `00:00:15` | opens at 50% failures in 30 s; logs opened (Error), half-open (Warning) and closed (Information). It goes half-open on the first call after the break |
 | Attempt timeout | `AttemptTimeout` `00:00:03` | caps one attempt, so a hung call is retried; logs a Warning |
 
-`ResilienceOptionsValidator` checks the section at startup (positive values, `AttemptTimeout < TotalTimeout`, `MinimumThroughput >= 2`). After the last retry the final 5xx or exception goes back to JwtBearer, and Polly's telemetry logs the failed attempt at Error, so nothing is swallowed. Logs carry only the status code or exception type, never the URL or body.
+`ResilienceOptionsValidator` checks the section at startup (positive values, `QueueLimit >= 0`, `AttemptTimeout < TotalTimeout`, `MinimumThroughput >= 2`). After the last retry the final 5xx or exception goes back to JwtBearer, and Polly's telemetry logs the failed attempt at Error, so nothing is swallowed. Logs carry only the status code or exception type, never the URL or body.
 
 **Known limits (what would break this):**
 
@@ -706,6 +707,7 @@ Strategies, outermost first (Polly runs the first one added as the outermost):
 - Up to 4 calls per request add load to a dependency that's already struggling.
 - With our own `Backchannel`, JwtBearer's `BackchannelTimeout` (1 min) and 10 MB response cap no longer apply. `HttpClient`'s 100 s default remains, so the 10 s `TotalTimeout` is the real limit.
 - The default `MinimumThroughput` (100) would never trip on a metadata endpoint, hence 10.
+- The bulkhead and breaker state are in memory, so each instance has its own: 3 replicas allow 30 calls at once.
 
 ## Tests
 
@@ -722,7 +724,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 dotnet test QuotesApi.slnx --filter "Category!=E2E"                        # what CI runs (Docker running for the SQL Server tests)
 dotnet test tests/Quotes.Tests.Domain
 dotnet test tests/Quotes.Tests.Unit --logger "console;verbosity=normal"
-dotnet test tests/Quotes.Tests.Unit --filter ResilienceExtensionsTests --logger "console;verbosity=detailed"   # shows the retry log lines
+dotnet test tests/Quotes.Tests.Unit --filter ResilienceExtensionsTests --logger "console;verbosity=detailed"   # shows the retry, breaker and bulkhead log lines
 dotnet test tests/Quotes.Tests.Integration --logger "console;verbosity=normal"   # needs Docker running
 dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"             # SQLite only, no Docker
 dotnet test tests/Quotes.Tests.Integration --filter "Db=SqlServer"              # SQL Server only
@@ -799,9 +801,9 @@ src/QuotesApi/
 ├── Extensions/MessagingExtensions.cs  # ServiceBus:Namespace picks Service Bus or the in-memory queue (default)
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header; UseRequestLogging(): request line with CallerAppId
 ├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
-├── Extensions/ResilienceExtensions.cs # AddResilientHttpClients(): "entra-oidc" client with total timeout, retry, breaker, attempt timeout
-├── Extensions/ResilienceOptions.cs    # "Resilience" config section (retry, breaker, timeouts)
-├── Extensions/ResilienceOptionsValidator.cs # "Resilience" startup rules: positive values, AttemptTimeout < TotalTimeout
+├── Extensions/ResilienceExtensions.cs # AddResilientHttpClients(): "entra-oidc" client with bulkhead, total timeout, retry, breaker, attempt timeout
+├── Extensions/ResilienceOptions.cs    # "Resilience" config section (bulkhead, retry, breaker, timeouts)
+├── Extensions/ResilienceOptionsValidator.cs # "Resilience" startup rules: positive values, QueueLimit >= 0, AttemptTimeout < TotalTimeout
 ├── Models/Quote.cs                    # database entity
 ├── Models/Collection.cs               # aggregate that guards its own rules; CollectionItem is its value object
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)

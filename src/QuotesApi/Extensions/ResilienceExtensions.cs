@@ -22,8 +22,9 @@ public static class ResilienceExtensions
                 var o = ctx.ServiceProvider.GetRequiredService<IOptions<ResilienceOptions>>().Value;
                 var log = ctx.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("QuotesApi.Resilience");
 
-                // Polly runs outermost first: total timeout first, per-attempt timeout last.
-                b.AddTimeout(o.TotalTimeout)
+                // Polly runs outermost first: bulkhead first, per-attempt timeout last.
+                b.AddConcurrencyLimiter(o.MaxConcurrentRequests, o.QueueLimit)
+                 .AddTimeout(o.TotalTimeout)
                  .AddRetry(Idempotent(new HttpRetryStrategyOptions
                  {
                      MaxRetryAttempts = o.MaxRetryAttempts,
@@ -47,6 +48,11 @@ public static class ResilienceExtensions
                      {
                          log.LogError("Circuit opened for {Client} for {BreakSeconds}s: {Outcome}",
                              EntraBackchannel, a.BreakDuration.TotalSeconds, Describe(a.Outcome));
+                         return default;
+                     },
+                     OnHalfOpened = _ =>
+                     {
+                         log.LogWarning("Circuit half-open for {Client}: sending a trial call", EntraBackchannel);
                          return default;
                      },
                      OnClosed = _ =>
