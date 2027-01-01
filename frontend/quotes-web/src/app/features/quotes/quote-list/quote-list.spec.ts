@@ -4,6 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
+import { Auth } from '../../../core/auth/auth';
+import { fakeToken } from '../../../core/auth/fake-token';
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
@@ -75,6 +77,68 @@ describe('QuoteList', () => {
   }
 
   afterEach(() => http.verify());
+
+  describe('my quotes', () => {
+    function signIn(): void {
+      TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
+      http
+        .expectOne('/api/auth/login')
+        .flush({ access_token: fakeToken('ada@quotes.local'), expires_in: 900 });
+    }
+
+    function filterButtons(): HTMLButtonElement[] {
+      return Array.from(el().querySelectorAll<HTMLButtonElement>('.quotes__filter button'));
+    }
+
+    async function openMine(result: Quote[]): Promise<void> {
+      setup();
+      signIn();
+      flushQuotes(quotes);
+      await fixture.whenStable();
+      filterButtons()[1].click();
+      await fixture.whenStable();
+      http.expectOne((r) => r.url === '/api/quotes/mine').flush(result);
+      await fixture.whenStable();
+    }
+
+    it('filter_signedOutMyQuotesClicked_asksToLogInAndKeepsAllQuotes', async () => {
+      setup();
+      flushQuotes(quotes);
+      await fixture.whenStable();
+
+      filterButtons()[1].click();
+      await fixture.whenStable();
+
+      expect(el().querySelector('.toast--notice')?.textContent).toContain(
+        'Log in required to see your quotes.',
+      );
+      expect(filterButtons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+      expect(links()).toHaveLength(3);
+    });
+
+    it('filter_myQuotesClicked_showsThemAndMarksTheButtonPressed', async () => {
+      await openMine([quotes[0]]);
+
+      expect(links()).toHaveLength(1);
+      expect(filterButtons().map((b) => b.textContent?.trim())).toEqual(['All quotes', 'My quotes']);
+      expect(
+        filterButtons().map((b) =>
+          Array.from(b.attributes)
+            .filter((a) => a.name.startsWith('aria-'))
+            .map((a) => `${a.name}=${a.value}`),
+        ),
+      ).toEqual([['aria-pressed=false'], ['aria-pressed=true']]);
+    });
+
+    it('filter_noQuotesOfMyOwn_offersToAddOne', async () => {
+      await openMine([]);
+
+      const empty = el().querySelector('.quotes__empty');
+      expect(empty?.textContent).toContain("You haven't added any quotes yet.");
+      expect(empty?.querySelector('a')?.getAttribute('href')).toBe('/quotes/new');
+      expect(el().textContent).not.toContain('There are no quotes yet.');
+    });
+  });
 
   describe('states', () => {
     it('load_requestPending_showsLoadingStatus', async () => {
@@ -506,6 +570,18 @@ describe('QuoteList', () => {
       expect(TestBed.inject(Router).url).toBe('/');
     });
 
+    it('collectionsClicked_signedOut_showsItsLoginToast', async () => {
+      setup();
+      http.expectOne((r) => r.url === '/api/quotes').flush(quotes);
+      await fixture.whenStable();
+
+      el().querySelector<HTMLButtonElement>('button.hero__collections')?.click();
+      await fixture.whenStable();
+
+      expect(el().querySelector('.toast--notice .toast__message')?.textContent?.trim()).toBe(
+        'Log in required to see your collections.',
+      );
+    });
   });
 
   describe('count badge', () => {

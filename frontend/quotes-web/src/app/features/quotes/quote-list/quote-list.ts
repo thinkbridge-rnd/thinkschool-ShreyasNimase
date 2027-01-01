@@ -13,6 +13,7 @@ import {
 import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 
+import { Auth } from '../../../core/auth/auth';
 import { scrollAreaOf } from '../../../shared/ui/scroll-area';
 import { Toast, ToastTone } from '../../../shared/ui/toast/toast';
 import { addedAgo } from '../data/added-ago';
@@ -30,6 +31,7 @@ export class QuoteList {
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly auth = inject(Auth);
   protected readonly store = inject(QuotesStore);
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
@@ -125,9 +127,17 @@ export class QuoteList {
     this.notice.set('');
   }
 
-  showSignInNotice(): void {
+  showMine(): void {
+    if (this.auth.isSignedIn()) {
+      this.store.setMine(true);
+      return;
+    }
+    this.showSignInNotice('Log in required to see your quotes.');
+  }
+
+  showSignInNotice(message: string): void {
     this.noticeTone.set('notice');
-    this.notice.set('Log in required to add a quote.');
+    this.notice.set(message);
   }
 
   clearSearch(): void {

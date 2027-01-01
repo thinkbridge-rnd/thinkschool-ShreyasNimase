@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, catchError, finalize, map, of, shareReplay, throwError } from 'rxjs';
 
-import { emailFromToken } from './token-email';
+import { emailFromToken, userIdFromToken } from './token-email';
 import { withAuthLock } from './auth-lock';
 
 interface TokenResponse {
@@ -30,6 +30,7 @@ export class Auth {
 
   readonly token = this.accessToken.asReadonly();
   readonly email = computed(() => emailFromToken(this.accessToken()));
+  readonly userId = computed(() => userIdFromToken(this.accessToken()));
   readonly justSignedIn = this.signInNotice.asReadonly();
   readonly isSignedIn = computed(() => this.accessToken() !== '');
 

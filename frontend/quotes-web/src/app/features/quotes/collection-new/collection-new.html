@@ -1,0 +1,52 @@
+<section class="new" aria-labelledby="new-collection-heading">
+  <a class="back-link" [routerLink]="backUrl()">
+    <span aria-hidden="true">←</span>
+    {{ quoteToAdd() === null ? 'Back to collections' : 'Back to quote' }}
+  </a>
+
+  <h1 id="new-collection-heading" #heading tabindex="-1">Create collection</h1>
+  <p class="new__subtitle">
+    {{
+      quoteToAdd() === null
+        ? 'Group the quotes you want to keep together'
+        : 'Your quote will be added to it'
+    }}
+  </p>
+
+  <form class="new__card" [formGroup]="form" (ngSubmit)="submit()">
+    <label for="new-collection-name">Collection name</label>
+    <input
+      #nameInput
+      id="new-collection-name"
+      type="text"
+      autocomplete="off"
+      placeholder="e.g., Morning motivation"
+      formControlName="name"
+      aria-required="true"
+      [readOnly]="saving() || created() !== null"
+      [attr.aria-invalid]="nameError() ? 'true' : null"
+      [attr.aria-describedby]="
+        nameError() ? 'new-collection-error new-collection-count' : 'new-collection-count'
+      "
+    />
+    @if (nameError()) {
+      <p id="new-collection-error" class="new__error">{{ nameError() }}</p>
+    }
+    <p id="new-collection-count" class="new__count">
+      {{ nameLength() }} / {{ maxName }}<span class="visually-hidden"> characters</span>
+    </p>
+
+    @if (errorMessage()) {
+      <p role="alert" class="new__error">{{ errorMessage() }}</p>
+    }
+
+    <div class="new__actions">
+      <a class="btn btn--secondary" [routerLink]="backUrl()">Cancel</a>
+      <button type="submit" class="btn btn--primary" [attr.aria-disabled]="saving()">
+        {{ saving() ? 'Saving…' : created() ? 'Try adding again' : 'Create collection' }}
+      </button>
+    </div>
+
+    <p role="status" class="visually-hidden">{{ saving() ? 'Saving your collection…' : '' }}</p>
+  </form>
+</section>

@@ -1,4 +1,4 @@
-<app-quote-hero (signInRequired)="showSignInNotice()" />
+<app-quote-hero (signInRequired)="showSignInNotice($event)" />
 
 <section class="quotes" aria-labelledby="quotes-heading">
   <div class="quotes__toolbar">
@@ -9,6 +9,16 @@
       @if (store.status() === 'success') {
         <span class="quotes__count">{{ store.total() }} total</span>
       }
+    </div>
+
+    <!-- Always shown: appearing after the session is restored would push the list down. -->
+    <div class="quotes__filter" role="group" aria-label="Show">
+      <button type="button" [attr.aria-pressed]="!store.mine()" (click)="store.setMine(false)">
+        All quotes
+      </button>
+      <button type="button" [attr.aria-pressed]="store.mine()" (click)="showMine()">
+        My quotes
+      </button>
     </div>
 
     <div class="quotes__search">
@@ -52,10 +62,14 @@
       }
       @case ('success') {
         @if (store.quotes().length === 0) {
-          @if (store.term() === '') {
-            <p class="quotes__empty">There are no quotes yet.</p>
-          } @else {
+          @if (store.term() !== '') {
             <p class="quotes__empty">No quotes match "{{ store.term() }}".</p>
+          } @else if (store.mine()) {
+            <p class="quotes__empty">
+              You haven't added any quotes yet. <a routerLink="/quotes/new">Add your quote</a>
+            </p>
+          } @else {
+            <p class="quotes__empty">There are no quotes yet.</p>
           }
         } @else {
           <ul class="quotes__list">

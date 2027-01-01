@@ -12,13 +12,22 @@ export class QuoteHero {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
 
-  readonly signInRequired = output<void>();
+  /** The message to show a signed-out visitor. */
+  readonly signInRequired = output<string>();
 
   addQuote(): void {
+    this.openSignedIn('/quotes/new', 'Log in required to add a quote.');
+  }
+
+  openCollections(): void {
+    this.openSignedIn('/collections', 'Log in required to see your collections.');
+  }
+
+  private openSignedIn(url: string, signedOutMessage: string): void {
     if (this.auth.isSignedIn()) {
-      void this.router.navigateByUrl('/quotes/new');
+      void this.router.navigateByUrl(url);
       return;
     }
-    this.signInRequired.emit();
+    this.signInRequired.emit(signedOutMessage);
   }
 }

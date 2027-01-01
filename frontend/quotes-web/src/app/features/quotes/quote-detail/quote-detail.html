@@ -20,6 +20,20 @@
 
   @if (shown(); as q) {
     <article class="detail__card" [style.view-transition-name]="'quote-' + q.id">
+      @if (canDelete()) {
+        <button
+          #deleteButton
+          type="button"
+          class="btn detail__danger detail__delete"
+          aria-label="Delete quote"
+          title="Delete quote"
+          (click)="askDelete(q.id)"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
+            <path stroke-width="2.5" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+          </svg>
+        </button>
+      }
       <span class="detail__mark detail__mark--open" aria-hidden="true">“</span>
       <blockquote class="detail__text">{{ q.text }}</blockquote>
       <span class="detail__mark detail__mark--close" aria-hidden="true">”</span>
@@ -40,43 +54,44 @@
             </svg>
             Copy Quote
           </button>
-          @if (auth.isSignedIn() && !deletion()) {
-            <button
-              #deleteButton
-              type="button"
-              class="btn detail__danger detail__delete"
-              (click)="askDelete(q.id)"
-            >
-              Delete Quote
-            </button>
+          @if (auth.isSignedIn()) {
+            <app-add-to-collection [quoteId]="q.id" (added)="onAdded($event)" />
           }
         </div>
 
-        @if (auth.isSignedIn() && deletion(); as pending) {
-          <div class="detail__confirm" role="group" aria-labelledby="delete-question">
-            <p id="delete-question">Delete this quote?</p>
-            <button
-              type="button"
-              class="btn detail__danger detail__confirm-delete"
-              [attr.aria-disabled]="pending.deleting"
-              (click)="confirmDelete()"
-            >
-              {{ pending.deleting ? 'Deleting…' : 'Delete' }}
-            </button>
-            <button
-              #cancelButton
-              type="button"
-              class="btn btn--secondary detail__confirm-cancel"
-              [attr.aria-disabled]="pending.deleting"
-              (click)="cancelDelete()"
-            >
-              Cancel
-            </button>
-          </div>
-        }
-        <!-- Outside the signed-in blocks: a lost session must still explain the failure. -->
-        @if (deletion()?.error; as message) {
-          <p role="alert" class="detail__delete-error">{{ message }}</p>
+        @if (deletion(); as pending) {
+          <dialog
+            #deleteDialog
+            class="detail__dialog"
+            aria-labelledby="delete-question"
+            aria-describedby="delete-warning"
+            (cancel)="$event.preventDefault(); cancelDelete()"
+          >
+            <h2 id="delete-question">Are you sure you want to delete this quote?</h2>
+            <p id="delete-warning">This can't be undone.</p>
+            @if (pending.error) {
+              <p role="alert" class="detail__delete-error">{{ pending.error }}</p>
+            }
+            <div class="detail__actions detail__dialog-actions">
+              <!-- First, so the dialog opens with focus on the safe choice. -->
+              <button
+                type="button"
+                class="btn btn--secondary detail__confirm-cancel"
+                [attr.aria-disabled]="pending.deleting"
+                (click)="cancelDelete()"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn detail__danger detail__confirm-delete"
+                [attr.aria-disabled]="pending.deleting"
+                (click)="confirmDelete()"
+              >
+                {{ pending.deleting ? 'Deleting…' : 'Delete' }}
+              </button>
+            </div>
+          </dialog>
         }
       }
     </article>

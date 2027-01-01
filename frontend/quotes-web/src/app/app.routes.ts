@@ -20,6 +20,30 @@ export const routes: Routes = [
       import('./features/quotes/quote-detail/quote-detail').then((m) => m.QuoteDetail),
   },
   {
+    path: 'collections',
+    title: 'Your collections',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/quotes/collection-list/collection-list').then((m) => m.CollectionList),
+  },
+  // Must stay above collections/:collectionId, or "new" is read as an id.
+  {
+    path: 'collections/new',
+    title: 'Create collection',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/quotes/collection-new/collection-new').then((m) => m.CollectionNew),
+  },
+  {
+    path: 'collections/:collectionId',
+    title: 'Collection',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/quotes/collection-detail/collection-detail').then(
+        (m) => m.CollectionDetail,
+      ),
+  },
+  {
     path: 'login',
     title: 'Log in',
     data: { header: false },

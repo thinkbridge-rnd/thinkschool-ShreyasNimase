@@ -2,6 +2,8 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { Auth } from '../../../core/auth/auth';
+import { fakeToken } from '../../../core/auth/fake-token';
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
 import { Quote } from './quote.model';
 import { QuotesStore } from './quotes-store';
@@ -47,6 +49,106 @@ describe('QuotesStore', () => {
   }
 
   afterEach(() => http.verify());
+
+  describe('my quotes', () => {
+    function signIn(sub: string): void {
+      TestBed.inject(Auth).signIn('someone@quotes.local', 'pw').subscribe();
+      http
+        .expectOne('/api/auth/login')
+        .flush({ access_token: fakeToken('someone@quotes.local', sub), expires_in: 900 });
+      TestBed.tick();
+    }
+
+    function mineRequest(page: number) {
+      return http.expectOne(
+        (r) => r.url === '/api/quotes/mine' && r.params.get('page') === String(page),
+      );
+    }
+
+    function showingMine(): void {
+      setup();
+      signIn('user-1');
+      store.ensureLoaded();
+      pageRequest(1).flush(quotes);
+      store.setMine(true);
+    }
+
+    it('setMine_on_clearsTheListAndLoadsOnlyMineIncludingMorePages', () => {
+      showingMine();
+      expect(store.quotes()).toEqual([]);
+      expect(store.status()).toBe('loading');
+
+      mineRequest(1).flush(makeQuotes(1, 12), moreToCome);
+      store.loadMore();
+      mineRequest(2).flush(makeQuotes(13, 3), moreToCome);
+
+      expect(store.mine()).toBe(true);
+      expect(store.quotes()).toHaveLength(15);
+    });
+
+    it('setMine_offBeforeTheAnswer_cancelsItAndLoadsAll', () => {
+      showingMine();
+      const older = mineRequest(1);
+
+      store.setMine(false);
+
+      expect(older.cancelled).toBe(true);
+      pageRequest(1).flush(quotes);
+      expect(store.quotes()).toEqual(quotes);
+    });
+
+    it('setMine_sameValue_sendsNothing', () => {
+      setup();
+      store.setMine(false);
+      http.expectNone(() => true);
+    });
+
+    it('setMine_withASearch_keepsTheTerm', () => {
+      setup();
+      signIn('user-1');
+      store.setQuery('ada');
+
+      store.setMine(true);
+
+      const req = mineRequest(1);
+      expect(req.request.params.get('search')).toBe('ada');
+      req.flush([]);
+    });
+
+    it('signOut_whileShowingMine_dropsThemAndLoadsAll', () => {
+      showingMine();
+      mineRequest(1).flush([quotes[0]]);
+
+      TestBed.inject(Auth).signOut();
+      TestBed.tick();
+
+      expect(store.mine()).toBe(false);
+      expect(store.quotes()).toEqual([]);
+      pageRequest(1).flush(quotes);
+      http.expectOne('/api/auth/logout').flush(null);
+    });
+
+    it('signIn_asSomeoneElse_dropsTheFirstUsersQuotes', () => {
+      showingMine();
+      mineRequest(1).flush([quotes[0]]);
+
+      signIn('user-2');
+
+      expect(store.mine()).toBe(false);
+      expect(store.quotes()).toEqual([]);
+      pageRequest(1).flush(quotes);
+    });
+
+    it('refresh_sameUser_keepsMine', () => {
+      showingMine();
+      mineRequest(1).flush([quotes[0]]);
+
+      signIn('user-1');
+
+      expect(store.mine()).toBe(true);
+      expect(store.quotes()).toEqual([quotes[0]]);
+    });
+  });
 
   describe('search', () => {
     function searchRequest(term: string, page = 1) {

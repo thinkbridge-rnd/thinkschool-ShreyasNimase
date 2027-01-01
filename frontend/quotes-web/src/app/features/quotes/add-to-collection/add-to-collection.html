@@ -1,0 +1,67 @@
+<button
+  #toggleButton
+  type="button"
+  class="btn btn--secondary add__toggle"
+  aria-controls="add-to-collection-panel"
+  [attr.aria-expanded]="open()"
+  (click)="toggle()"
+>
+  Add to collection
+</button>
+
+<!-- Always in the DOM, so screen readers announce its text. -->
+<p role="status" class="add__status">
+  {{ statusText() }}
+</p>
+
+@if (open()) {
+  <div
+    id="add-to-collection-panel"
+    class="add__panel"
+    role="group"
+    aria-label="Choose a collection"
+  >
+    @if (status() === 'error') {
+      <div role="alert" class="add__error">
+        <p>{{ loadError() }}</p>
+        <button type="button" class="btn btn--secondary add__retry" (click)="load()">
+          Try again
+        </button>
+      </div>
+    }
+
+    @if (status() === 'success') {
+      @if (collections().length === 0) {
+        <p class="add__empty">You have no collections yet.</p>
+      } @else {
+        <ul class="add__list">
+          @for (collection of collections(); track collection.id) {
+            <li>
+              <button
+                type="button"
+                class="add__choice"
+                [attr.aria-disabled]="saving() || blocked(collection) !== ''"
+                (click)="add(collection)"
+              >
+                <span class="add__name">{{ collection.name }}</span>
+                <span class="add__state">{{ blocked(collection) || 'Add' }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <a
+        class="btn btn--primary add__create"
+        routerLink="/collections/new"
+        [queryParams]="{ quoteId: quoteId() }"
+      >
+        <span aria-hidden="true">+</span> Create new collection
+      </a>
+    }
+
+    @if (saveError()) {
+      <p role="alert" class="add__message">{{ saveError() }}</p>
+    }
+  </div>
+}

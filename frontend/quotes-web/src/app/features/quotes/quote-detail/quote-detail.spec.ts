@@ -7,40 +7,25 @@ import { Router, provideRouter } from '@angular/router';
 import { Auth } from '../../../core/auth/auth';
 import { fakeToken } from '../../../core/auth/fake-token';
 import { errorInterceptor } from '../../../core/interceptors/error-interceptor';
-import { Quote } from '../data/quote.model';
+import { Quote, QuoteDetails } from '../data/quote.model';
 import { QuotesStore } from '../data/quotes-store';
 import { parseUtc } from '../data/parse-utc';
-import { QuoteDetail, parseQuoteId } from './quote-detail';
+import { QuoteDetail } from './quote-detail';
 
-const quoteA: Quote = {
+const quoteA: QuoteDetails = {
+  ownerId: 'user-1',
   id: 1,
   author: 'Ada Lovelace',
   text: 'The engine weaves patterns.',
   createdAtUtc: '2026-01-01T00:00:00Z',
 };
-const quoteB: Quote = {
+const quoteB: QuoteDetails = {
+  ownerId: 'user-1',
   id: 2,
   author: 'Alan Turing',
   text: 'We can only see a short distance ahead.',
   createdAtUtc: '2026-01-02T00:00:00Z',
 };
-
-describe('parseQuoteId', () => {
-  it.each([
-    ['1', 1],
-    ['42', 42],
-    ['2147483647', 2147483647],
-  ])('parseQuoteId_positiveWholeNumber_returnsIt (%s)', (raw, expected) => {
-    expect(parseQuoteId(raw)).toBe(expected);
-  });
-
-  it.each([['abc'], ['0'], ['-1'], ['1.5'], [''], [' 1'], ['1e3'], ['01'], ['2147483648']])(
-    'parseQuoteId_notAValidId_returnsNull (%s)',
-    (raw) => {
-      expect(parseQuoteId(raw)).toBeNull();
-    },
-  );
-});
 
 describe('QuoteDetail', () => {
   let fixture: ComponentFixture<QuoteDetail>;
@@ -325,6 +310,51 @@ describe('QuoteDetail', () => {
     expect(el().textContent).toContain(quoteA.text);
   });
 
+  it('render_returningFromCreateCollection_showsItsToastOnce', async () => {
+    setup();
+    fixture.destroy();
+    TestBed.inject(QuotesStore).showNotice('Added to “Favourites”.');
+    fixture = TestBed.createComponent(QuoteDetail);
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    expect(toastText()).toBe('Added to “Favourites”.');
+    expect(TestBed.inject(QuotesStore).takeNotice()).toBe('');
+  });
+
+  it('addToCollection_signedOut_isNotShown', async () => {
+    setup();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    expect(el().querySelector('app-add-to-collection')).toBeNull();
+  });
+
+  it('addToCollection_quoteAdded_showsTheSuccessToast', async () => {
+    setup();
+    TestBed.inject(Auth).signIn('ada@quotes.local', 'pw').subscribe();
+    http
+      .expectOne('/api/auth/login')
+      .flush({ access_token: fakeToken('ada@quotes.local'), expires_in: 900 });
+    await open('1');
+    http.expectOne('/api/quotes/1').flush(quoteA);
+    await fixture.whenStable();
+
+    el().querySelector<HTMLButtonElement>('.add__toggle')?.click();
+    http.expectOne('/api/collections').flush([{ id: 3, name: 'Favourites', quoteIds: [] }]);
+    await fixture.whenStable();
+    el().querySelector<HTMLButtonElement>('.add__choice')?.click();
+    const request = http.expectOne('/api/collections/3/items');
+    request.flush({});
+    await fixture.whenStable();
+
+    expect(request.request.body).toEqual({ quoteId: 1 });
+    expect(toastText()).toBe('Added to “Favourites”.');
+    expect(el().querySelector('.toast--notice')).toBeNull();
+  });
+
   it('open_bWhileAPending_cancelsARequestAndShowsOnlyB', async () => {
     const cmp = setup();
     await open('1');
@@ -418,6 +448,19 @@ describe('QuoteDetail', () => {
     return vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   }
 
+  function dialog(): HTMLDialogElement | null {
+    return el().querySelector<HTMLDialogElement>('dialog');
+  }
+
+  // jsdom has no showModal. The browser also moves focus and traps it, which can't be tested here.
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+  });
+
+  afterEach(() => Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'));
+
   function deleteError(): Element | null {
     return el().querySelector('.detail__delete-error');
   }
@@ -431,21 +474,76 @@ describe('QuoteDetail', () => {
     expect(button('.detail__delete')).toBeNull();
   });
 
-  it('askDelete_clickedThenCancelled_sendsNothingAndMovesFocus', async () => {
+  it('askDelete_clickedThenCancelled_closesTheDialogSendsNothingAndReturnsFocus', async () => {
     await openSignedIn();
     document.body.appendChild(el());
 
     await click('.detail__delete');
-    const focusedOnAsk = document.activeElement?.textContent?.trim();
+    const openOnAsk = dialog()?.open;
+    const question = dialog()?.querySelector('#delete-question')?.textContent;
+    const firstButton = dialog()?.querySelector('button')?.textContent?.trim();
     await click('.detail__confirm-cancel');
     const focusedOnCancel = document.activeElement;
     const deleteButton = button('.detail__delete');
     el().remove();
 
-    expect(focusedOnAsk).toBe('Cancel');
+    expect(openOnAsk).toBe(true);
+    expect(question).toBe('Are you sure you want to delete this quote?');
+    expect(firstButton).toBe('Cancel');
     expect(focusedOnCancel).toBe(deleteButton);
-    expect(el().querySelector('.detail__confirm')).toBeNull();
+    expect(dialog()).toBeNull();
     http.expectNone('/api/quotes/1');
+  });
+
+  it('render_owner_deleteIconHasAnAccessibleName', async () => {
+    await openSignedIn();
+
+    const aria = Array.from(button('.detail__delete')?.attributes ?? [])
+      .filter((a) => a.name.startsWith('aria-'))
+      .map((a) => `${a.name}=${a.value}`);
+    expect(aria).toEqual(['aria-label=Delete quote']);
+  });
+
+  it('render_notTheOwner_hasNoDeleteButtonButCanAddToACollection', async () => {
+    setup();
+    signIn();
+    await open('1');
+    http.expectOne('/api/quotes/1').flush({ ...quoteA, ownerId: 'user-2' });
+    await fixture.whenStable();
+
+    expect(button('.detail__delete')).toBeNull();
+    expect(el().querySelector('app-add-to-collection')).not.toBeNull();
+  });
+
+  it('dialog_escapePressed_closesUnlessDeleting', async () => {
+    await openSignedIn();
+    const pressEscape = async () => {
+      dialog()?.dispatchEvent(new Event('cancel', { cancelable: true }));
+      await fixture.whenStable();
+    };
+
+    await click('.detail__delete');
+    await pressEscape();
+    expect(dialog()).toBeNull();
+
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+    await pressEscape();
+    expect(dialog()).not.toBeNull();
+    http.expectOne('/api/quotes/1');
+  });
+
+  it('confirmDelete_failsAfterTheDialogWasForcedShut_reopensItWithTheError', async () => {
+    await openSignedIn();
+    await click('.detail__delete');
+    await click('.detail__confirm-delete');
+    dialog()?.removeAttribute('open');
+
+    http.expectOne('/api/quotes/1').flush(null, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    expect(dialog()?.open).toBe(true);
+    expect(dialog()?.contains(deleteError())).toBe(true);
   });
 
   it('confirmDelete_clickedTwice_sendsOneRequest', async () => {
@@ -512,7 +610,7 @@ describe('QuoteDetail', () => {
     pending.flush(null, { status: 204, statusText: 'No Content' });
     await fixture.whenStable();
 
-    expect(el().querySelector('.detail__confirm')).toBeNull();
+    expect(dialog()).toBeNull();
     expect(button('.detail__delete')).not.toBeNull();
     expect(navigate).not.toHaveBeenCalled();
     expect(TestBed.inject(QuotesStore).takeNotice()).toBe('');
