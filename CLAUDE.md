@@ -10,9 +10,10 @@ Instructions for AI coding agents working in this repo. Follow these rules by de
 - Outbox (`Messaging/OutboxRelay.cs`): a delete saves an `OutboxMessages` row in the same transaction, and the relay publishes it every 5 seconds. See "Outbox" in `docs/quotes-api.md`.
 - Background job (`BackgroundJobs/`): a deleted quote's id goes on an in-memory `Channel`, and `QuoteCleanupService` removes it from collections. See "Background job" in `docs/quotes-api.md`.
 - Service Bus (`Messaging/`): used instead of the `Channel` only when `ServiceBus:Namespace` is set. The relay publishes `QuoteDeleted` to the topic `quote-events`; `cleanup` (two competing workers) and `audit` consume it. The deployed app uses it. See "Service Bus" in `docs/quotes-api.md`.
+- Cache (`Caching/QuoteListCache.cs`): only the public quote list, pages 1 to 10 without a search. It is shared by all callers, so never cache per-user data such as `GET /api/quotes/mine` in it. See "Cache" in `docs/quotes-api.md`.
 - Auth: self-issued HS256 JWT with rotating refresh tokens (in an `HttpOnly` cookie), plus Entra ID as a second issuer.
 - Data: SQLite locally (default), SQL Server / Azure SQL in Azure. `Database:Provider` picks one.
-- The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
+- The API is deployed to Azure Container Apps with `azd`. The Angular app is on Azure Static Web Apps, and `/api` goes through a proxy Function (`src/QuotesProxy`) with a managed identity. The proxy forwards only the routes in `ProxyFunctions.cs`, so a new API route needs one there too. Image is built from the csproj (no Dockerfile). Telemetry via OpenTelemetry, Serilog and Application Insights. Polly resilience on the Entra metadata call.
 - This is a learning repo (ThinkSchool, built piece by piece). Mentor-review material lives in `submissions/`.
 - Layout:
   - `src/QuotesApi` API production code
@@ -135,7 +136,7 @@ npm start
 - **Never commit secrets**: passwords, API keys, JWT signing keys, connection strings, tokens. Use `dotnet user-secrets` locally and Key Vault in Azure.
 - Don't hardcode credentials in code, docs, `.http` files or tests. Use placeholders such as `<your-password>`. (Entra tenant and client IDs in `appsettings.json` are public identifiers, not secrets.)
 - Hash passwords with BCrypt. Never roll your own crypto.
-- Authorization uses policies, not hardcoded roles. Policy names and scopes are constants in `Auth/Policies.cs`: `can-write-quotes`, `can-delete-own-quote`, `can-edit-own-collection`, `can-read-own-collection`. Endpoints use the constants, not raw strings.
+- Authorization uses policies, not hardcoded roles. Policy names and scopes are constants in `Auth/Policies.cs`: `can-write-quotes`, `can-delete-own-quote`, `can-edit-own-collection`, `can-read-own-collection`, `can-list-own-collections`. Endpoints use the constants, not raw strings.
 - Secure by default: a fallback policy requires authentication on every endpoint. Anything public (like `/health`) must say `.AllowAnonymous()` explicitly. `EndpointPolicyGuardTests` guards this.
 - Never log passwords, tokens or personal data.
 - The refresh token travels only in the `quotes_refresh` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`), never in a response body. Refresh and logout require the `X-Quotes-Auth` header. Both names must match in the API, the proxy and the Angular app.
@@ -184,12 +185,17 @@ frontend/quotes-web/
         ├── auth/
         │   └── login/
         └── quotes/
-            ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts, added-ago.ts, parse-utc.ts
+            ├── data/        quote.model.ts, quotes-api.ts, quotes-store.ts, collection.model.ts, collections-api.ts,
+            │                collection-error.ts, collection-name.ts, added-ago.ts, parse-id.ts, parse-utc.ts
             ├── quote-hero/          banner on the home page
             ├── quote-list/          /  (public, eager)
             ├── quote-detail/        /quotes/:quoteId (public, lazy)
             ├── quote-new/           /quotes/new (sign-in, lazy)
             ├── quote-form/          reactive forms (the standard)
+            ├── add-to-collection/   panel on the quote page
+            ├── collection-list/     /collections (sign-in, lazy)
+            ├── collection-new/      /collections/new (sign-in, lazy)
+            └── collection-detail/   /collections/:collectionId (sign-in, lazy)
 ```
 
 - `features/` may import from `core/` and `shared/`, never from another feature. `shared/` imports no feature.
@@ -207,9 +213,9 @@ frontend/quotes-web/
 
 ### Routing
 - Only the list (home) is eager. Every other page uses `loadComponent`. Never import a lazily routed component by value in an eagerly loaded file: it goes back into the main bundle with no error. After a routing change, check the lazy chunk list in `npm run build`.
-- Order routes: static (`quotes/new`) above param (`quotes/:quoteId`), and `**` last.
+- Order routes: static (`quotes/new`, `collections/new`) above param (`quotes/:quoteId`, `collections/:collectionId`), and `**` last.
 - Guards are functional (`CanActivateFn`) and live in `core/auth/`. They only decide what the user sees; the API still enforces access. Redirect to `/login?returnUrl=`, and validate `returnUrl` with `safeReturnUrl`.
-- Bind route params with `withComponentInputBinding()`. A param is a string and user input: validate it before any request (`parseQuoteId`), and show a friendly message for a bad value.
+- Bind route params with `withComponentInputBinding()`. A param is a string and user input: validate it before any request (`parseId`), and show a friendly message for a bad value.
 - State that must survive navigation goes in a root store (`quotes-store.ts`), not in a routed component. Don't keep one-time flags in `history.state`: it comes back with the Back button.
 - View Transitions: name only the element being opened (unique, like `quote-<id>`), skip them under `prefers-reduced-motion`, and keep the page working where they don't exist.
 
@@ -231,7 +237,7 @@ frontend/quotes-web/
 - Everything in the browser bundle is public: no secrets or keys, including in environment files.
 - Don't log tokens. Keep access tokens in memory, not `localStorage`, unless I decide otherwise. Browser code never sees the refresh token.
 - Login, refresh and logout go through `withAuthLock`: a refresh token sent twice revokes the session.
-- Changing the auth contract means deploying the API, proxy and site together. A push to `main` deploys only the proxy and site.
+- Changing the auth contract means deploying the API, proxy and site together. A push to `main` deploys only the proxy and site, so deploy the API first when the site needs a new endpoint.
 - Day 17: browser code can't hold a managed identity. The token has to be obtained server side, so propose the design and wait before building it.
 
 ## Git and PRs

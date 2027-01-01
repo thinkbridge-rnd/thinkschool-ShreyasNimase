@@ -3,23 +3,23 @@
 ## The pyramid we aimed for, and the one we have
 
 The target was roughly 70% domain/unit, 25% integration, 5% end-to-end. This is what the repo actually has
-(test counts from the last local run, `Category!=E2E` plus the E2E suite counted separately):
+(test counts from the local run on 2027-01-01, `Category!=E2E` plus the E2E suite counted separately):
 
 | Layer | Project | Tests | Share | Speed (measured locally) |
 | --- | --- | ---: | ---: | --- |
-| Domain | `Quotes.Tests.Domain` | 27 | 8% | about 60 ms total (sum of test times); each test 1–2 ms once warm |
-| Unit | `Quotes.Tests.Unit` | 149 | 43% | about 6 s |
-| Integration | `Quotes.Tests.Integration` | 164 | 48% | about 3 m 30 s (SQLite and SQL Server in Docker) |
+| Domain | `Quotes.Tests.Domain` | 27 | 6% | about 60 ms total (sum of test times); each test 1–2 ms once warm |
+| Unit | `Quotes.Tests.Unit` | 176 | 42% | about 5 s |
+| Integration | `Quotes.Tests.Integration` | 208 | 50% | about 4 m (SQLite and SQL Server in Docker) |
 | E2E smoke | `Quotes.Tests.E2E` | 5 | 1% | about 3 s against the live API; skipped without `QUOTES_E2E_BASE_URL` |
 
-So it is about 51% domain/unit, 48% integration and 1% E2E: **heavier at the integration layer than planned.**
+So it is about 49% domain/unit, 50% integration and 1% E2E: **heavier at the integration layer than planned.**
 Two reasons, both on purpose:
 
 1. Most of this API's risk is wiring, not logic: auth schemes, policies (401 vs 403), model binding, EF Core
    queries, migrations and ProblemDetails. Those only fail when the real pipeline runs, so they are tested
    through `WebApplicationFactory`.
 2. The endpoint tests run twice, on SQLite and on real SQL Server 2022. That doubles the count for the same
-   behaviour (51 of the 164 run on SQL Server).
+   behaviour (72 of the 208 run on SQL Server).
 
 We did not write extra tests only to hit 70/25/5. If the integration share keeps growing, the fix is to push
 rules down into domain/unit tests, not to delete integration tests.
@@ -41,13 +41,13 @@ variable the E2E tests are skipped, not failed.
 
 | Step | Local measurement | Note |
 | --- | --- | --- |
-| Restore + build | about 1 min cold, about 12 s warm | |
-| Domain + Unit | about 7 s | |
-| Integration | about 3 m 30 s | includes starting the SQL Server container and 51 SQL Server tests |
+| Restore + build | about 1 m 40 s cold, about 12 s warm | |
+| Domain + Unit | about 25 s with coverage, including start-up | |
+| Integration | about 4 m 10 s with coverage | includes starting the SQL Server container and 72 SQL Server tests |
 | Coverage merge + upload | not measured | |
 
-The local total fits the budget. **GitHub-hosted runner time has not been measured for the restructured repo yet**:
-check the first run of `ci.yml` and write the number here. If it goes over 5 minutes, split the SQL Server tests
+A warm local run is just about 5 minutes, and a cold one is over the budget. **GitHub-hosted runner time has not been measured for the restructured repo yet**:
+TODO: write the time of a recent `ci.yml` run here. If it is over 5 minutes, split the SQL Server tests
 into their own parallel job first (they are tagged `Db=SqlServer`).
 
 ## Rules we follow
@@ -61,6 +61,7 @@ into their own parallel job first (they are tagged `Db=SqlServer`).
 
 ## Coverage
 
-Measured locally with `coverlet.runsettings` (Migrations and `Program.cs` excluded), merging the three reports with a local
-script rather than ReportGenerator: **99.9% line coverage overall (750 of 751 lines), 100% for `QuotesApi.Auth` (108 of 108 lines)**, in a run where the SQL Server tests could not reach Docker and so added no coverage. CI enforces at least 80% for both. Excluding `Program.cs` is deliberate:
+Measured locally on 2027-01-01 with `coverlet.runsettings` (Migrations and `Program.cs` excluded) and ReportGenerator, SQL Server tests
+included: **97.4% line coverage overall (913 of 937 lines), 100% for `QuotesApi.Auth` (108 of 108 lines)**. Almost all of the missing lines are
+`QuoteDeletedConsumer` and its registration, which need a real Service Bus. CI enforces at least 80% for both. Excluding `Program.cs` is deliberate:
 it is wiring that the integration tests start for real, but coverlet cannot attribute it. The proxy Function (`QuotesProxy`) has unit tests but is not measured.

@@ -1,16 +1,17 @@
 # ThinkSchool
 
-My work for the ThinkBridge ThinkSchool program: backend foundations with .NET 10 (Week 1) and an Angular frontend that uses the API (Week 3).
+My work for the ThinkBridge ThinkSchool program: backend foundations with .NET 10 (Week 1), an Angular frontend that uses the API (Week 3), then background work, messaging and caching (Days 18 to 21).
 
 ## What this is
 
-The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of quotes, built up piece by piece
-from Day 1 to Day 5. Week 3 adds **`frontend/quotes-web`**, an Angular 21 app (a quotes list, a page for each quote and a page to add one) that calls it.
+The **Quotes API**: an ASP.NET Core 10 minimal API for quotes and collections of quotes, built up piece by piece.
+**`frontend/quotes-web`** is the Angular 21 app that calls it: browse and search quotes, sign in to add and delete your own, and group quotes into collections.
 
 - **Domain:** a rich `Quote` (validated factory, immutable text, soft delete) and a `Collection` aggregate that guards its own rules.
 - **Outbox:** a quote delete and its event are saved in one transaction, and a relay publishes the event with retries, so a crash cannot leave a delete without its event ([details](docs/quotes-api.md#outbox)).
 - **Background job:** the event then goes to a `BackgroundService`, which removes the quote from collections. The queue is in memory, so a crash loses waiting jobs ([details](docs/quotes-api.md#background-job)).
 - **Messaging:** in Azure, the event goes to a Service Bus topic instead, with competing consumers, idempotent handlers and a dead-letter queue ([details](docs/quotes-api.md#service-bus)).
+- **Cache:** the first pages of the public quote list are cached with `HybridCache`, in memory and optionally in Redis ([details](docs/quotes-api.md#cache)).
 - **Auth:** its own HS256 JWTs with single-use rotating refresh tokens (kept in an `HttpOnly` cookie) and reuse detection, plus Microsoft Entra ID as a second token issuer.
   Claim-based and owner-only authorization policies, secure by default.
 - **Data:** EF Core on SQLite locally and SQL Server (Azure SQL) in Azure.
@@ -52,7 +53,7 @@ npm ci
 npm start     # http://localhost:4200, /api is proxied to http://localhost:5011
 ```
 
-The list and the quote detail only read from the API (`GET /api/quotes` and `GET /api/quotes/{id}`, both anonymous), so reading needs no login. Adding a quote (`POST /api/quotes`) needs you to sign in first; the app sends you to the login page.
+Browsing, searching and opening a quote need no login. Adding or deleting a quote, **My quotes** and collections need you to sign in with the seed user above.
 Details, behaviour and tests: [`frontend/quotes-web/README.md`](frontend/quotes-web/README.md).
 
 ## Run the tests
@@ -65,7 +66,7 @@ dotnet test tests/Quotes.Tests.Integration --filter "Db!=SqlServer"        # ski
 | Project | What | Needs |
 | --- | --- | --- |
 | `Quotes.Tests.Domain` | `Quote` and `Collection` rules | nothing |
-| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the background cleanup worker, the outbox relay, the Service Bus publisher and handlers, the proxy Function | nothing |
+| `Quotes.Tests.Unit` | validators, token services, resilience pipeline, the list cache, the background cleanup worker, the outbox relay, the Service Bus publisher and handlers, the proxy Function | nothing |
 | `Quotes.Tests.Integration` | the real app over HTTP, on SQLite and on SQL Server 2022 | Docker for SQL Server |
 | `Quotes.Tests.E2E` | read-only smoke tests against a deployed API | `QUOTES_E2E_BASE_URL`, otherwise skipped |
 
@@ -79,10 +80,10 @@ The frontend has its own Vitest tests (from `frontend/quotes-web`: `npm test -- 
 | --- | --- |
 | [`src/QuotesApi`](src/QuotesApi) | The API |
 | [`src/QuotesProxy`](src/QuotesProxy) | Azure Function between the Static Web App and the API; gets the managed-identity token |
-| [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (list, detail, add a quote, login) |
+| [`frontend/quotes-web`](frontend/quotes-web) | The Angular 21 app (quotes, My quotes, collections, login) |
 | [`tests/`](tests) | Domain, unit, integration and E2E tests, plus `Shared/` test helpers |
 | [`infra/`](infra) | Bicep for Azure (used by `azd`) |
-| [`ops/`](ops) | Local operations files: the Aspire trace dashboard (`docker-compose.otel.yml`) |
+| [`ops/`](ops) | Local operations files: the Aspire trace dashboard (`docker-compose.otel.yml`), Redis (`docker-compose.redis.yml`) and the k6 load tests (`loadtest/`) |
 | [`requests/`](requests) | `.http` files for auth, quotes and collections |
 | [`docs/`](docs) | Testing strategy, observability, configuration, ADRs, WHY, the long-form API guide |
 | [`submissions/`](submissions) | Exercise and mentor-review material, by day and piece (screenshots, scripts, KQL, SQL practice on a separate `QuotesDb`, notes) |
@@ -121,7 +122,7 @@ azd deploy      # pushes a new image to the existing app
 Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes API
 ```
 
-Pushing to `main` deploys the site and the Function, not the API. When the auth contract changes, deploy the API too. Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
+Pushing to `main` deploys the site and the Function, not the API. When the site needs a new endpoint or the auth contract changes, deploy the API first. What the live API is missing today: [Live version](docs/quotes-api.md#live-version). Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
 (checks: [`verification.md`](submissions/day17/piece1-swa-deploy/verification.md)).
 How it works, settings and limits: [`docs/quotes-api.md`](docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
 
