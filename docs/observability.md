@@ -26,7 +26,8 @@ Three kinds of signal, each good at a different question. They are tied together
   with the token family and an event when reuse is detected. Exported over OTLP to the Aspire dashboard when
   `OpenTelemetry:OtlpEndpoint` is set, and to Application Insights when `ApplicationInsights:ConnectionString` is set
   (it comes from Key Vault in Azure).
-- **Metrics:** this repo does not define custom metrics. Application Insights derives request counts and
+- **Metrics:** two custom counters, `quotes.list.requests` and `quotes.list.loads`, show how often the
+  [list cache](quotes-api.md#cache) avoids the database. Application Insights derives request counts and
   durations from the same pipeline (`UseAzureMonitor`), and the saved KQL query `EndpointLatency` (p50/p99 per endpoint, in
   `submissions/day5/piece5-app-insights-kql/`) is how latency is read today.
 

@@ -50,6 +50,92 @@ public abstract class QuotesEndpointsTests
     }
 
     [Fact]
+    public async Task GetMyQuotes_TwoUsers_ReturnsOnlyTheCallersNewestFirstAcrossPages()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var ada = factory.CreateAuthedClient(await factory.CreateUserAsync("ada@test.local", _password));
+        var bob = factory.CreateAuthedClient(await factory.CreateUserAsync("bob@test.local", _password));
+        var first = await CreateQuoteAsync(ada);
+        await CreateQuoteAsync(bob);
+        var second = await CreateQuoteAsync(ada);
+        var third = await CreateQuoteAsync(ada);
+
+        // Act
+        var pageOne = await ada.GetAsync("/api/quotes/mine?page=1&size=2");
+        var pageTwo = await ada.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes/mine?page=2&size=2");
+
+        // Assert
+        pageOne.StatusCode.Should().Be(HttpStatusCode.OK);
+        pageOne.Headers.GetValues("X-Total-Count").Should().Equal("3");
+        (await pageOne.Content.ReadFromJsonAsync<List<QuoteResponse>>())!.Select(q => q.Id).Should().Equal(third, second);
+        pageTwo!.Select(q => q.Id).Should().Equal(first);
+    }
+
+    [Fact]
+    public async Task GetMyQuotes_Search_MatchesOnlyTheCallersQuotes()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var ada = factory.CreateAuthedClient(await factory.CreateUserAsync("ada@test.local", _password));
+        var bob = factory.CreateAuthedClient(await factory.CreateUserAsync("bob@test.local", _password));
+        var byAuthor = await CreateQuoteAsync(ada, "Grace Hopper", "Ships");
+        var byText = await CreateQuoteAsync(ada, "Ada", "Grace under pressure");
+        await CreateQuoteAsync(ada, "Alan", "Machines");
+        await CreateQuoteAsync(bob, "Grace Hopper", "Not Ada's");
+
+        // Act
+        var quotes = await ada.GetFromJsonAsync<List<QuoteResponse>>("/api/quotes/mine?search=Grace");
+
+        // Assert
+        quotes!.Select(q => q.Id).Should().Equal(byText, byAuthor);
+    }
+
+    [Fact]
+    public async Task GetMyQuotes_ReadOnlyScope_Returns200()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var user = await factory.CreateUserAsync("ada@test.local", _password);
+        var readOnly = factory.CreateAuthedClient(user, Policies.ScopeRead);
+
+        // Act
+        var response = await readOnly.GetAsync("/api/quotes/mine");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task GetMyQuotes_WithoutToken_Returns401()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await factory.CreateClient().GetAsync("/api/quotes/mine");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetMyQuotes_BadPaging_Returns400()
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+        var client = factory.CreateAuthedClient(await factory.CreateUserAsync("ada@test.local", _password));
+
+        // Act
+        var response = await client.GetAsync("/api/quotes/mine?page=0&size=101");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        json.RootElement.GetProperty("errors").EnumerateObject().Select(e => e.Name).Should().Equal("page", "size");
+    }
+
+    [Fact]
     public async Task GetQuotes_SearchMatchesAuthorOrText_ReturnsOnlyMatches()
     {
         // Arrange

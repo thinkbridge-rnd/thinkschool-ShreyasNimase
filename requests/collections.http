@@ -22,6 +22,10 @@ Content-Type: application/json
 
 { "name": "ab" }
 
+### List your collections, with the ids of their quotes
+GET {{host}}/api/collections
+Authorization: Bearer {{accessToken}}
+
 ### Read your collection, with its quotes
 GET {{host}}/api/collections/{{collectionId}}
 Authorization: Bearer {{accessToken}}
@@ -35,6 +39,10 @@ Content-Type: application/json
 
 ### Remove a quote from it: 204. Removing one that is not in the collection is 400.
 DELETE {{host}}/api/collections/{{collectionId}}/items/1
+Authorization: Bearer {{accessToken}}
+
+### Delete the collection: 204. Its quotes are kept. 403 for someone else's, 404 if it does not exist.
+DELETE {{host}}/api/collections/{{collectionId}}
 Authorization: Bearer {{accessToken}}
 
 ### No token: 401

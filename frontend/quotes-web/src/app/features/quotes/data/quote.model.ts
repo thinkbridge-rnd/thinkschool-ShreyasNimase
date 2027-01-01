@@ -10,6 +10,10 @@ export interface Quote {
   createdAtUtc: string;
 }
 
+export interface QuoteDetails extends Quote {
+  ownerId: string;
+}
+
 export interface QuotePage {
   items: Quote[];
   total: number;

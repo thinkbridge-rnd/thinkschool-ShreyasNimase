@@ -9,13 +9,21 @@ namespace QuotesApi.Repositories;
 
 public class QuoteRepository(QuoteDbContext db, IClock clock, ILogger<QuoteRepository> logger) : IQuoteRepository
 {
-    public async Task<(IReadOnlyList<Quote> Items, int Total)> GetPageAsync(
-        string? search, int page, int size, CancellationToken ct)
+    public Task<(IReadOnlyList<Quote> Items, int Total)> GetPageAsync(
+        string? search, int page, int size, CancellationToken ct) =>
+        ReadPageAsync(db.Quotes, search, page, size, ct);
+
+    public Task<(IReadOnlyList<Quote> Items, int Total)> GetPageByOwnerAsync(
+        Guid ownerId, string? search, int page, int size, CancellationToken ct) =>
+        ReadPageAsync(db.Quotes.Where(q => q.OwnerId == ownerId), search, page, size, ct);
+
+    private async Task<(IReadOnlyList<Quote> Items, int Total)> ReadPageAsync(
+        IQueryable<Quote> source, string? search, int page, int size, CancellationToken ct)
     {
         logger.LogInformation("Fetching quotes page {Page} with size {Size}, search length {SearchLength}",
             page, size, search?.Length ?? 0);
 
-        var query = db.Quotes.AsNoTracking();
+        var query = source.AsNoTracking();
         if (!string.IsNullOrEmpty(search))
         {
             var pattern = $"%{EscapeLike(search)}%";

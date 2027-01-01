@@ -25,6 +25,13 @@ public static class CollectionEndpoints
             return Results.Created($"/api/collections/{collection.Id}", collection);
         }).RequireAuthorization(Policies.CanWriteQuotes);
 
+        group.MapGet("/", async (ICollectionRepository repo, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var collections = await repo.GetByOwnerAsync(user.UserId!.Value, ct);   // the policy requires a user id
+            return Results.Ok(collections.Select(c =>
+                new CollectionSummaryResponse(c.Id, c.Name, [.. c.Items.Select(i => i.QuoteId)])));
+        }).RequireAuthorization(Policies.CanListOwnCollections);
+
         group.MapGet("/{id:int}", async (int id, ICollectionRepository repo, IQuoteRepository quotes,
             CancellationToken ct) =>
         {
@@ -42,6 +49,15 @@ public static class CollectionEndpoints
 
             return Results.Ok(new CollectionResponse(collection.Id, collection.Name, result));
         }).RequireAuthorization(Policies.CanReadOwnCollection);
+
+        group.MapDelete("/{id:int}", async (int id, ICollectionRepository repo, CancellationToken ct) =>
+        {
+            var collection = await repo.GetByIdAsync(id, ct);
+            if (collection is null) return Results.NotFound();
+
+            await repo.DeleteAsync(collection, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.CanEditOwnCollection);
 
         group.MapPost("/{id:int}/items", async (int id, AddItemRequest request,
             ICollectionRepository repo, IQuoteRepository quotes, IClock clock, CancellationToken ct) =>

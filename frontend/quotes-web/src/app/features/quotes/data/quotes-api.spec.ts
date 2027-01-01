@@ -40,6 +40,21 @@ describe('QuotesApi', () => {
     http.verify();
   });
 
+  it('getPage_mine_requestsTheCallersQuotesWithTheSameParameters', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(QuotesApi);
+    const http = TestBed.inject(HttpTestingController);
+
+    api.getPage(2, 12, 'ada', true).subscribe();
+
+    const req = http.expectOne((r) => r.url === '/api/quotes/mine');
+    expect(req.request.urlWithParams).toBe('/api/quotes/mine?page=2&size=12&search=ada');
+    req.flush([]);
+    http.verify();
+  });
+
   it('delete_idGiven_sendsDeleteForThatQuote', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],

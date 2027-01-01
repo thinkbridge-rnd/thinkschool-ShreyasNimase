@@ -3,7 +3,18 @@
     <p class="hero__badge">Words worth keeping</p>
     <h1 id="hero-heading">Discover and share quotes that inspire</h1>
     <p class="hero__subtitle">Browse the collection, search by author or keyword, and add your own.</p>
-    <button type="button" class="hero__add" (click)="addQuote()">Add Your Quote</button>
+    <div class="hero__actions">
+      <button type="button" class="hero__button hero__add" (click)="addQuote()">
+        Add Your Quote
+      </button>
+      <button
+        type="button"
+        class="hero__button hero__button--outline hero__collections"
+        (click)="openCollections()"
+      >
+        Your Collections
+      </button>
+    </div>
   </div>
 
   <svg class="hero__art" aria-hidden="true" viewBox="0 0 240 180" width="300" height="225">

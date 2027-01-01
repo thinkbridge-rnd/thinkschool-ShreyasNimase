@@ -1,0 +1,81 @@
+/* The button joins the page's row of actions, and the panel takes the line below. */
+:host {
+  display: contents;
+}
+
+.add__panel {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.add__status,
+.add__empty {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.add__list {
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.add__choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.add__choice:hover {
+  background: var(--color-selected);
+}
+
+/* Inside the scroll box, an outer outline would be cut off. */
+.add__choice:focus-visible {
+  outline-offset: -2px;
+}
+
+.add__choice[aria-disabled='true'] {
+  background: transparent;
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.add__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.add__state {
+  flex: none;
+  color: var(--color-accent-hover);
+  font-weight: 600;
+}
+
+.add__choice[aria-disabled='true'] .add__state {
+  color: inherit;
+}
+
+.add__create {
+  margin-top: 1rem;
+}
+
+.add__error p,
+.add__message {
+  margin: 0.5rem 0;
+  color: var(--color-error);
+  font-weight: 600;
+}

@@ -1,0 +1,42 @@
+<section class="collections" aria-labelledby="collections-heading">
+  <a class="back-link" routerLink="/"><span aria-hidden="true">←</span> Back to Quotes</a>
+  <div class="collections__top">
+    <h1 id="collections-heading" #heading tabindex="-1">Your collections</h1>
+    <a class="btn btn--primary collections__create" routerLink="/collections/new">
+      <span aria-hidden="true">+</span> Create collection
+    </a>
+  </div>
+
+  <app-toast [message]="notice()" (dismissed)="notice.set('')" />
+
+  <p role="status" class="collections__status">
+    {{ status() === 'loading' ? 'Loading your collections…' : '' }}
+  </p>
+
+  @switch (status()) {
+    @case ('error') {
+      <div role="alert" class="collections__error">
+        <p>{{ errorMessage() }}</p>
+        <button type="button" class="btn btn--primary" (click)="load()">Try again</button>
+      </div>
+    }
+    @case ('success') {
+      @if (collections().length === 0) {
+        <p class="collections__empty">
+          You have no collections yet. Create one, then add quotes to it from any quote page.
+        </p>
+      } @else {
+        <ul class="collections__list">
+          @for (collection of collections(); track collection.id) {
+            <li>
+              <a class="collections__item" [routerLink]="['/collections', collection.id]">
+                <span class="collections__name">{{ collection.name }}</span>
+                <span class="collections__count">{{ countText(collection) }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>

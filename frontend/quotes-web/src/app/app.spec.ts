@@ -128,6 +128,47 @@ describe('App', () => {
     TestBed.inject(HttpTestingController).expectNone('/api/quotes/new');
   });
 
+  it.each([['/collections'], ['/collections/new'], ['/collections/3']])(
+    'route_collectionsSignedOut_endsOnLoginWithReturnUrl (%s)',
+    async (url) => {
+      configure();
+      const fixture = TestBed.createComponent(App);
+      const navigation = TestBed.inject(Router).navigateByUrl(url);
+      await vi.waitFor(() =>
+        TestBed.inject(HttpTestingController)
+          .expectOne('/api/auth/refresh')
+          .flush(null, { status: 204, statusText: 'No Content' }),
+      );
+      await navigation;
+      await fixture.whenStable();
+
+      expect(TestBed.inject(Router).url).toBe(`/login?returnUrl=${encodeURIComponent(url)}`);
+      TestBed.inject(HttpTestingController).expectNone((r) => r.url.startsWith('/api/collections'));
+    },
+  );
+
+  it.each([
+    ['/collections', 'app-collection-list', '/api/collections'],
+    ['/collections/3', 'app-collection-detail', '/api/collections/3'],
+  ])('route_collectionsSignedIn_loadsThePage (%s)', async (url, selector, request) => {
+    configure();
+    signIn();
+    const el = await visit(url);
+
+    expect(el.querySelector(selector)).not.toBeNull();
+    TestBed.inject(HttpTestingController).expectOne(request);
+  });
+
+  it('route_newCollectionSignedIn_showsTheFormAndIsNotReadAsAnId', async () => {
+    configure();
+    signIn();
+    const el = await visit('/collections/new');
+
+    expect(el.querySelector('app-collection-new')).not.toBeNull();
+    expect(el.querySelector('app-collection-detail')).toBeNull();
+    TestBed.inject(HttpTestingController).expectNone((r) => r.url.startsWith('/api/collections'));
+  });
+
   it('newQuote_savedSuccessfully_endsOnTheListWithTheNoticeAndFocusedHeading', async () => {
     configure();
     signIn();

@@ -32,9 +32,16 @@ public class ProxyFunctionsTests
         // Assert
         routes.Should().BeEquivalentTo(
             "get quotes",
+            "get quotes/mine",
             "get quotes/{id:int}",
             "post quotes",
             "delete quotes/{id:int}",
+            "get collections",
+            "post collections",
+            "get collections/{id:int}",
+            "delete collections/{id:int}",
+            "post collections/{id:int}/items",
+            "delete collections/{id:int}/items/{quoteId:int}",
             "post auth/login",
             "post auth/refresh",
             "post auth/logout");
@@ -141,6 +148,59 @@ public class ProxyFunctionsTests
         handler.Uri!.AbsolutePath.Should().Be("/api/quotes/7");
         handler.Authorization.Should().Be("Bearer user-token");
         result.Should().BeOfType<ContentResult>().Which.StatusCode.Should().Be(204);
+    }
+
+    [Fact]
+    public async Task ListMyQuotes_SignedIn_SendsTheUsersTokenAndQuery()
+    {
+        // Arrange
+        var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.OK));
+        var functions = Build(handler, _ => throw new InvalidOperationException("identity must not be used"));
+        var request = Request("GET");
+        request.QueryString = new QueryString("?page=2&size=12");
+        request.Headers[QuotesApiForwarder.UserTokenHeader] = "user-token";
+
+        // Act
+        await functions.ListMyQuotes(request, CancellationToken.None);
+
+        // Assert
+        handler.Authorization.Should().Be("Bearer user-token");
+        handler.Uri!.PathAndQuery.Should().Be("/api/quotes/mine?page=2&size=12");
+    }
+
+    [Theory]
+    [InlineData("list", "GET", null, "/api/collections")]
+    [InlineData("create", "POST", """{"name":"Favourites"}""", "/api/collections")]
+    [InlineData("get", "GET", null, "/api/collections/3")]
+    [InlineData("delete", "DELETE", null, "/api/collections/3")]
+    [InlineData("add", "POST", """{"quoteId":7}""", "/api/collections/3/items")]
+    [InlineData("remove", "DELETE", null, "/api/collections/3/items/7")]
+    public async Task CollectionCalls_SignedIn_SendTheUsersTokenAndBody(
+        string action, string method, string? body, string path)
+    {
+        // Arrange
+        var handler = new RecordingHandler(() => new HttpResponseMessage(HttpStatusCode.Conflict));
+        var functions = Build(handler, _ => "identity-token");
+        var request = Request(method, body: body);
+        request.Headers[QuotesApiForwarder.UserTokenHeader] = "user-token";
+
+        // Act
+        var result = action switch
+        {
+            "list" => await functions.ListCollections(request, CancellationToken.None),
+            "create" => await functions.CreateCollection(request, CancellationToken.None),
+            "get" => await functions.GetCollection(request, 3, CancellationToken.None),
+            "delete" => await functions.DeleteCollection(request, 3, CancellationToken.None),
+            "add" => await functions.AddCollectionItem(request, 3, CancellationToken.None),
+            _ => await functions.RemoveCollectionItem(request, 3, 7, CancellationToken.None),
+        };
+
+        // Assert
+        handler.Authorization.Should().Be("Bearer user-token");
+        handler.Method.Should().Be(new HttpMethod(method));
+        handler.Uri!.AbsolutePath.Should().Be(path);
+        handler.Body.Should().Be(body);
+        result.Should().BeOfType<ContentResult>().Which.StatusCode.Should().Be(409);
     }
 
     [Theory]

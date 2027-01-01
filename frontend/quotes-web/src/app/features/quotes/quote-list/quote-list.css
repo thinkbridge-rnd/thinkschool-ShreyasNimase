@@ -36,7 +36,7 @@
 }
 
 /* Stops the count badge, added after loading, from wrapping the search box down. */
-@media (max-width: 55.99rem) {
+@media (max-width: 67.99rem) {
   .quotes__title-row {
     width: 100%;
   }
@@ -101,6 +101,27 @@ button {
 
 button:hover {
   background: var(--color-accent-hover);
+}
+
+.quotes__filter {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.quotes__filter button {
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-accent-hover);
+}
+
+.quotes__filter button:hover {
+  background: var(--color-selected);
+}
+
+.quotes__filter button[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
 .quotes__error {

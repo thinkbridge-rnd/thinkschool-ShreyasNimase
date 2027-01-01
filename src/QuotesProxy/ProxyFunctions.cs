@@ -13,6 +13,12 @@ public sealed class ProxyFunctions(QuotesApiForwarder forwarder)
         CancellationToken ct) =>
         forwarder.ForwardAsync(request, "/api/quotes", UpstreamToken.ManagedIdentity, ct);
 
+    [Function(nameof(ListMyQuotes))]
+    public Task<IActionResult> ListMyQuotes(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "quotes/mine")] HttpRequest request,
+        CancellationToken ct) =>
+        forwarder.ForwardAsync(request, "/api/quotes/mine", UpstreamToken.SignedInUser, ct);
+
     [Function(nameof(GetQuote))]
     public Task<IActionResult> GetQuote(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "quotes/{id:int}")] HttpRequest request,
@@ -30,6 +36,42 @@ public sealed class ProxyFunctions(QuotesApiForwarder forwarder)
         [HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "quotes/{id:int}")] HttpRequest request,
         int id, CancellationToken ct) =>
         forwarder.ForwardAsync(request, $"/api/quotes/{id}", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(ListCollections))]
+    public Task<IActionResult> ListCollections(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "collections")] HttpRequest request,
+        CancellationToken ct) =>
+        forwarder.ForwardAsync(request, "/api/collections", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(CreateCollection))]
+    public Task<IActionResult> CreateCollection(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "collections")] HttpRequest request,
+        CancellationToken ct) =>
+        forwarder.ForwardAsync(request, "/api/collections", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(GetCollection))]
+    public Task<IActionResult> GetCollection(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "collections/{id:int}")] HttpRequest request,
+        int id, CancellationToken ct) =>
+        forwarder.ForwardAsync(request, $"/api/collections/{id}", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(DeleteCollection))]
+    public Task<IActionResult> DeleteCollection(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "collections/{id:int}")] HttpRequest request,
+        int id, CancellationToken ct) =>
+        forwarder.ForwardAsync(request, $"/api/collections/{id}", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(AddCollectionItem))]
+    public Task<IActionResult> AddCollectionItem(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "collections/{id:int}/items")] HttpRequest request,
+        int id, CancellationToken ct) =>
+        forwarder.ForwardAsync(request, $"/api/collections/{id}/items", UpstreamToken.SignedInUser, ct);
+
+    [Function(nameof(RemoveCollectionItem))]
+    public Task<IActionResult> RemoveCollectionItem(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "collections/{id:int}/items/{quoteId:int}")] HttpRequest request,
+        int id, int quoteId, CancellationToken ct) =>
+        forwarder.ForwardAsync(request, $"/api/collections/{id}/items/{quoteId}", UpstreamToken.SignedInUser, ct);
 
     [Function(nameof(Login))]
     public Task<IActionResult> Login(

@@ -21,15 +21,17 @@ import { Auth } from '../../../core/auth/auth';
 import { toAppError } from '../../../core/errors/app-error';
 import { scrollAreaOf } from '../../../shared/ui/scroll-area';
 import { Toast, ToastTone } from '../../../shared/ui/toast/toast';
+import { AddToCollection } from '../add-to-collection/add-to-collection';
+import { parseId } from '../data/parse-id';
 import { parseUtc } from '../data/parse-utc';
-import { Quote } from '../data/quote.model';
+import { Quote, QuoteDetails } from '../data/quote.model';
 import { QuotesApi } from '../data/quotes-api';
 import { QuotesStore } from '../data/quotes-store';
 
 export type DetailState =
   | { status: 'invalid'; message: string }
   | { status: 'loading'; preview: Quote | null }
-  | { status: 'success'; quote: Quote }
+  | { status: 'success'; quote: QuoteDetails }
   | { status: 'notFound'; message: string }
   | { status: 'error'; message: string };
 
@@ -45,9 +47,6 @@ interface Deletion {
   error: string;
 }
 
-// The API's quote id is a C# int.
-const MAX_QUOTE_ID = 2_147_483_647;
-
 const INVALID: DetailState = {
   status: 'invalid',
   message: "That quote link isn't valid. Go back to the quotes and pick one from the list.",
@@ -59,17 +58,9 @@ function toErrorState(error: unknown): DetailState {
   return { status: kind === 'notFound' ? 'notFound' : 'error', message };
 }
 
-export function parseQuoteId(raw: string): number | null {
-  if (!/^[1-9]\d*$/.test(raw)) {
-    return null;
-  }
-  const id = Number(raw);
-  return id <= MAX_QUOTE_ID ? id : null;
-}
-
 @Component({
   selector: 'app-quote-detail',
-  imports: [DatePipe, RouterLink, Toast],
+  imports: [AddToCollection, DatePipe, RouterLink, Toast],
   templateUrl: './quote-detail.html',
   styleUrl: './quote-detail.css',
 })
@@ -86,9 +77,9 @@ export class QuoteDetail {
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly deleteButton = viewChild<ElementRef<HTMLButtonElement>>('deleteButton');
-  private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
+  private readonly deleteDialog = viewChild<ElementRef<HTMLDialogElement>>('deleteDialog');
 
-  readonly id = computed(() => parseQuoteId(this.quoteId()));
+  readonly id = computed(() => parseId(this.quoteId()));
 
   readonly notice = signal('');
   readonly noticeTone = signal<ToastTone>('success');
@@ -175,8 +166,14 @@ export class QuoteDetail {
     }
   });
 
+  // Only hides the button. The API is what enforces it.
+  readonly canDelete = computed(
+    () => this.auth.isSignedIn() && this.quote()?.ownerId === this.auth.userId(),
+  );
+
   constructor() {
     const title = inject(Title);
+    const notice = this.store.takeNotice();
     inject(DestroyRef).onDestroy(() => (this.destroyed = true));
     effect(() => {
       const quote = this.quote();
@@ -189,6 +186,8 @@ export class QuoteDetail {
         area.scrollTop = 0;
       }
       this.heading().nativeElement.focus();
+      // Set after the first render, so screen readers announce it.
+      this.notice.set(notice);
     });
   }
 
@@ -198,7 +197,7 @@ export class QuoteDetail {
 
   askDelete(id: number): void {
     this.pendingDeletion.set({ id, deleting: false, error: '' });
-    this.focusAfterRender(this.cancelButton);
+    this.showDialogAfterRender();
   }
 
   cancelDelete(): void {
@@ -206,7 +205,7 @@ export class QuoteDetail {
       return;
     }
     this.pendingDeletion.set(null);
-    this.focusAfterRender(this.deleteButton);
+    afterNextRender(() => this.deleteButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   confirmDelete(): void {
@@ -234,6 +233,9 @@ export class QuoteDetail {
           deleting: false,
           error: kind === 'forbidden' ? 'You can only delete quotes you added.' : message,
         });
+        if (!this.destroyed) {
+          this.showDialogAfterRender();
+        }
       },
     });
   }
@@ -251,8 +253,22 @@ export class QuoteDetail {
     }
   }
 
-  private focusAfterRender(button: () => ElementRef<HTMLButtonElement> | undefined): void {
-    afterNextRender(() => button()?.nativeElement.focus(), { injector: this.injector });
+  private showDialogAfterRender(): void {
+    afterNextRender(
+      () => {
+        const dialog = this.deleteDialog()?.nativeElement;
+        // A second Escape can close it even while deleting, so an error may need to reopen it.
+        if (dialog && !dialog.open) {
+          dialog.showModal();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
+  onAdded(collectionName: string): void {
+    this.noticeTone.set('success');
+    this.notice.set(`Added to “${collectionName}”.`);
   }
 
   async copy(quote: Quote): Promise<void> {

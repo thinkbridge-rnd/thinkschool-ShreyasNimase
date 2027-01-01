@@ -1,8 +1,8 @@
 # Quotes API
 
-A small REST API for storing and retrieving quotes, built for Day 1 of the
-ThinkBridge Academy program. It uses ASP.NET Core 10 minimal APIs, EF Core
-and SQLite.
+A REST API for quotes and collections of quotes, started on Day 1 of the
+ThinkBridge Academy program and extended since. It uses ASP.NET Core 10 minimal APIs and EF Core,
+with SQLite locally and Azure SQL in Azure.
 
 ## Requirements
 
@@ -136,6 +136,25 @@ query (Query editor), not on any portal overview page, and `DELETE /api/quotes/{
 Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user created at startup (email from Bicep, password from Key Vault), the
 "Allow Azure services" rule instead of a private endpoint, a person instead of an Entra group as admin.
 
+### Live version
+
+Last deployed on 2027-01-01, with the [outbox](#outbox), the [list cache](#cache) (memory only), My quotes and all collection
+endpoints. A push to `main` deploys only the site and the proxy, so run `azd deploy` before merging a change that needs a new
+endpoint.
+
+If the upload to the registry fails with `CONTAINER1001` and `RequestedRangeNotSatisfiable`, run it again with
+`$env:SDK_CONTAINER_REGISTRY_PARALLEL_UPLOAD = "false"`.
+
+**Roll back:** every deploy keeps its image in the registry, so point the app at the previous tag:
+
+```powershell
+$acr = az acr list -g rg-quotes-api-dev --query "[0].loginServer" -o tsv
+az containerapp update -n quotes-api -g rg-quotes-api-dev --image "$acr/thinkschool-shreyasnimase/quotes-api-quotes-api-dev:<previous tag>"
+```
+
+The database is not rolled back, so this is safe only while the newer migrations just add things. If the new site is already
+live, roll the site back first.
+
 ## Frontend on Azure (Static Web Apps + proxy Function)
 
 ```
@@ -148,10 +167,11 @@ Function app (`src/QuotesProxy`, .NET 10, Flex Consumption) makes the call. Link
 | Call | Token sent to the API |
 | ---- | --------------------- |
 | `GET /api/quotes`, `GET /api/quotes/{id}` | The Function's managed identity |
-| `POST /api/quotes` | The signed-in user's, from the `X-User-Token` header |
+| `GET /api/quotes/mine`, `POST /api/quotes`, `DELETE /api/quotes/{id}` | The signed-in user's, from the `X-User-Token` header |
+| All six `/api/collections` calls, reads included, because a collection belongs to a user | The signed-in user's, from the `X-User-Token` header |
 | `POST /api/auth/login`, `refresh`, `logout` | None |
 
-- **Only these six calls are forwarded.** The proxy passes back the status, the body, `X-Total-Count` and `Set-Cookie`. On the three auth calls it also forwards the `quotes_refresh` cookie (no other cookie) and the `X-Quotes-Auth` header. Its HTTP client stores no cookies, so one user's cookie is never sent for another.
+- **Only these fourteen calls are forwarded.** The proxy passes back the status, the body, `X-Total-Count` and `Set-Cookie`. On the three auth calls it also forwards the `quotes_refresh` cookie (no other cookie) and the `X-Quotes-Auth` header. Its HTTP client stores no cookies, so one user's cookie is never sent for another.
 - **The incoming `Authorization` header is never forwarded:** Static Web Apps replaces it with its own token.
 - **Errors:** 502 when the identity token can't be obtained or the API can't be reached, 504 on a timeout (30 s). A read never falls back to an anonymous call, because that would hide a broken identity.
 - **Direct calls to the Function are refused** (401): linking it turns on sign-in that accepts only the Static Web App.
@@ -176,13 +196,16 @@ First deployed on 2026-12-25. Live checks: [`verification.md`](../submissions/da
 | POST   | `/api/auth/refresh`         | -         | New tokens. Refresh cookie + `X-Quotes-Auth` header      | 200, or 204 with no cookie | 400, 401 |
 | POST   | `/api/auth/logout`          | -         | Revoke the refresh token. Refresh cookie + `X-Quotes-Auth` header | 204 | 400      |
 | GET    | `/api/quotes?search=S&page=N&size=N` | -  | List or search quotes, newest first (defaults: page 1, size 10, max 100) | 200 + `X-Total-Count` | 400 |
+| GET    | `/api/quotes/mine?search=S&page=N&size=N` | Bearer | List or search the quotes you created. Same paging and order as the list, never cached | 200 + `X-Total-Count` | 400, 401, 403 |
 | POST   | `/api/quotes`               | Bearer + `can-write-quotes`     | Create a quote. Body: `{"author": "...", "text": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
-| GET    | `/api/quotes/{id}`          | -         | Get one quote                                            | 200                     | 404      |
+| GET    | `/api/quotes/{id}`          | -         | Get one quote. Also returns `ownerId`, so the web app can tell whether the user may delete it | 200                     | 404      |
 | DELETE | `/api/quotes/{id}`          | Bearer + `can-delete-own-quote` | Delete a quote you created (soft delete). The event is saved in the [outbox](#outbox); a [background job](#background-job), or [Service Bus](#service-bus) when configured, then removes the quote from collections | 204                     | 401, 403, 404 |
 | POST   | `/api/collections`          | Bearer + `can-write-quotes`     | Create a collection. Body: `{"name": "..."}`. The caller becomes its owner | 201 + `Location` header | 400, 401, 403 |
+| GET    | `/api/collections`          | Bearer + `can-list-own-collections` | List your collections, oldest first, each with `id`, `name` and `quoteIds`. Not paged. A deleted quote's id stays until the background job removes it | 200 | 401, 403 |
 | GET    | `/api/collections/{id}`     | Bearer + `can-read-own-collection` | Get your collection with its quotes, in the order they were added (soft-deleted quotes are left out) | 200 | 401, 403, 404 |
-| POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404 |
-| DELETE | `/api/collections/{id}/items/{quoteId}` | Bearer + `can-edit-own-collection` | Remove a quote from your collection        | 204                     | 400, 401, 403, 404 |
+| DELETE | `/api/collections/{id}`     | Bearer + `can-edit-own-collection` | Delete your collection (the row is removed, not marked). Its quotes are kept | 204 | 401, 403, 404, 409 |
+| POST   | `/api/collections/{id}/items` | Bearer + `can-edit-own-collection` | Add a quote to your collection. Body: `{"quoteId": N}` | 200                     | 400, 401, 403, 404, 409 |
+| DELETE | `/api/collections/{id}/items/{quoteId}` | Bearer + `can-edit-own-collection` | Remove a quote from your collection        | 204                     | 400, 401, 403, 404, 409 |
 | GET    | `/health`                   | -         | Health check, including the database (`text/plain`)     | 200 `Healthy`           | 503 `Unhealthy` |
 
 Validation rules: `author` and `text` are required; author max 200 characters,
@@ -190,7 +213,8 @@ text max 1000 (leading and trailing spaces are trimmed first). `page` must be 1 
 Errors use the standard `ProblemDetails` / `ValidationProblemDetails` format. Bad input returns a 400
 `ValidationProblemDetails` with an `errors` entry named after the field: `author`, `text`, `search`, `page`, `size`,
 or `name` (a collection name must be 3 to 80 characters). Other broken business rules, such as adding a quote
-that is already in the collection, return a plain 400 `ProblemDetails`.
+that is already in the collection, return a plain 400 `ProblemDetails`. A 409 means someone else changed the collection at
+the same moment; try again.
 
 Search: `search` is optional and matches any part of `author` or `text`; `%`, `_` and `[` are ordinary
 characters. It is trimmed, a blank value means no filter, and more than 100 characters is a 400. SQLite
@@ -209,7 +233,7 @@ The refresh token is set in the `quotes_refresh` cookie, never in the body, so p
 `HttpOnly`, `Secure`, `SameSite=Strict`, limited to `Path=/api/auth` and lasts as long as the token. Refresh and logout
 also need an `X-Quotes-Auth` header (any value) as extra CSRF protection.
 
-Send the access token on POST and DELETE: `Authorization: Bearer <access_token>`.
+Send the access token on every call marked Bearer above: `Authorization: Bearer <access_token>`.
 An Entra access token works in the same header.
 Wrong email and wrong password both return the same `401`. When the access token
 expires, trade the refresh cookie for new tokens at `POST /api/auth/refresh`.
@@ -367,8 +391,9 @@ don't change when a rule does.
 | ----------------------- | ------------ | ----------------------------------------------------------- | -------------------- |
 | `can-write-quotes`      | Claim-based  | `scope` (local) or `scp` (Entra) contains `quotes.write`    | `POST /api/quotes`, `POST /api/collections` |
 | `can-delete-own-quote`  | Custom requirement | The quote's `OwnerId` equals the caller's user id (`Users.Id`) | `DELETE /api/quotes/{id}` |
-| `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
+| `can-edit-own-collection` | Claim + custom requirement | `quotes.write` **and** the collection's `OwnerId` equals the caller's id | `DELETE /api/collections/{id}`, `POST /api/collections/{id}/items`, `DELETE /api/collections/{id}/items/{quoteId}` |
 | `can-read-own-collection` | Custom requirement | The collection's `OwnerId` equals the caller's id. No write scope, so a read-only token can read | `GET /api/collections/{id}` |
+| `can-list-own-collections` | Claim-based | The caller has a user id. The query filters by that id, so no owner check is needed | `GET /api/collections` |
 
 **Secure by default.** `AddAuthorizationBuilder().SetFallbackPolicy(...)` sets a fallback policy of
 `RequireAuthenticatedUser()`. It applies to every endpoint that names no policy, so
@@ -391,7 +416,8 @@ policy splits it on spaces before looking for `quotes.write`. A plain
 returns `404`, not a `403` that would hint the quote exists.
 Collections work the same way: `POST /api/collections` takes the owner from the
 token (the body only has `name`), and `CollectionOwnerHandler` checks ownership on
-the item endpoints.
+every `/api/collections/{id}` endpoint. The two lists, `GET /api/quotes/mine` and
+`GET /api/collections`, have no id to check: their query filters by the caller's id.
 
 ```
 DELETE /api/quotes/5 + Bearer token
@@ -430,7 +456,8 @@ curl.exe -i -X POST http://localhost:5011/api/quotes -H "Authorization: Bearer $
 ## Cache
 
 `GET /api/quotes` is cached with `HybridCache` when `search` is empty and `page` is 10 or less. Searches and later pages
-always read the database, so anonymous input can't fill the cache.
+always read the database, so anonymous input can't fill the cache. `GET /api/quotes/mine` is never cached, because the
+cached list is shared by every caller.
 
 ```
 memory (10 s, per instance) -> Redis (30 s, shared) -> database
@@ -513,7 +540,7 @@ Use Hangfire over a hosted service when a job must survive restarts, or needs re
 
 Optional. With `ServiceBus:Namespace` set, the [outbox](#outbox) relay publishes `QuoteDeleted` to the topic
 `quote-events` instead of using the in-memory queue. The deployed app sets it (since 2026-12-29); by default a local run
-does not. The outbox itself is not deployed yet: until the next `azd deploy`, the live app publishes directly.
+does not.
 
 ```
 OutboxRelay -> topic quote-events
@@ -687,7 +714,7 @@ Four test projects, from fast to slow (the testing pyramid). The honest split by
 | Project                    | Kind        | What it tests                                                       | Tools                                  |
 | -------------------------- | ----------- | ------------------------------------------------------------------- | -------------------------------------- |
 | `Quotes.Tests.Domain`      | Domain      | `Collection` and `Quote` rules. No database, no fixtures, no mocks | xUnit (plain asserts)                  |
-| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the background cleanup worker (draining, errors, retry, shutdown limit), the outbox (saved with the delete, retries, a failed save after the publish), the Service Bus publisher and handlers (repeats, failures, dead-lettering), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
+| `Quotes.Tests.Unit`        | Unit        | One class at a time: factories, options validators, `TokenService`, refresh-token rotation and reuse detection, the `entra-oidc` resilience pipeline, the list cache (one shared load, invalidation), the background cleanup worker (draining, errors, retry, shutdown limit), the outbox (saved with the delete, retries, a failed save after the publish), the Service Bus publisher and handlers (repeats, failures, dead-lettering), the proxy Function (routes, which token and cookie are sent, errors) | xUnit, FluentAssertions, NSubstitute, `FakeClock`, `SequenceHandler`, SQLite `:memory:` |
 | `Quotes.Tests.Integration` | Integration | The real app over HTTP: every endpoint (success and failure, 401 vs 403, ProblemDetails), auth, policies, refresh, cancellation, migrations, isolation, tracing, `/health`. The endpoint tests run on SQLite and on real SQL Server 2022 | xUnit, `WebApplicationFactory`, `QuotesApiFactory`, Testcontainers (`mssql/server:2022`) |
 | `Quotes.Tests.E2E`         | E2E smoke   | Read-only checks against a deployed API. Skipped unless `QUOTES_E2E_BASE_URL` is set | xUnit, plain `HttpClient` |
 
@@ -768,6 +795,7 @@ src/QuotesApi/
 ├── Data/ProcessedMessage.cs           # which message each subscription has already handled
 ├── Data/SqlServerQuoteDbContext.cs    # same model for SQL Server (Migrations/SqlServer/) + design-time factories
 ├── Extensions/InfrastructureExtensions.cs # Database:Provider picks Sqlite (default) or SqlServer
+├── Extensions/CachingExtensions.cs    # HybridCache; Redis only when ConnectionStrings:Redis is set
 ├── Extensions/MessagingExtensions.cs  # ServiceBus:Namespace picks Service Bus or the in-memory queue (default)
 ├── Extensions/LoggingExtensions.cs    # UseCorrelationId(): CorrelationId in LogContext + X-Correlation-ID header; UseRequestLogging(): request line with CallerAppId
 ├── Extensions/TelemetryExtensions.cs  # AddTelemetry(): OTel tracing (ASP.NET Core, EF, HttpClient), OTLP if configured, Azure Monitor if a connection string is set
@@ -778,7 +806,8 @@ src/QuotesApi/
 ├── Models/Collection.cs               # aggregate that guards its own rules; CollectionItem is its value object
 ├── Models/User.cs                     # login user (Email + BCrypt PasswordHash)
 ├── Models/RefreshToken.cs             # stored refresh token: hash, family, expiry, revoked/replaced
-├── Dtos/QuoteDtos.cs
+├── Dtos/QuoteDtos.cs                  # quote and collection responses; only the single quote carries ownerId
+├── Caching/QuoteListCache.cs          # the shared public list: key, tag, counters
 ├── Repositories/                      # hide EF Core from the endpoints
 ├── BackgroundJobs/QuoteCleanupQueue.cs   # bounded in-memory queue of deleted quote ids
 ├── BackgroundJobs/QuoteCleanupService.cs # removes them from collections; drains on shutdown (20 s limit)
@@ -793,6 +822,7 @@ src/QuotesApi/
 ├── Auth/AuthSchemes.cs                # scheme names: LocalJwt, Entra, LocalOrEntra
 ├── Auth/TokenService.cs               # mints HS256 access tokens + opaque refresh tokens
 ├── Auth/RefreshTokenService.cs        # issue, rotate, revoke; reuse detection kills the family
+├── Auth/EntraUserClaimsTransformation.cs # gives an Entra user a Users row and a user id
 ├── Auth/UserSeeder.cs                 # creates the dev login user from user-secrets
 ├── Auth/Policies.cs                   # policy names + scope names as constants
 ├── Auth/ClaimsPrincipalExtensions.cs  # C# 14 extension property user.UserId: "sub", or "oid" for Entra
@@ -801,12 +831,12 @@ src/QuotesApi/
 ├── Auth/CollectionOwnerRequirement.cs # the rule "caller owns the collection" (marker only)
 ├── Auth/CollectionOwnerHandler.cs     # decides it: loads the collection via ICollectionRepository from DI
 ├── Endpoints/AuthEndpoints.cs         # POST /api/auth/login, /refresh, /logout (AllowAnonymous)
-├── Endpoints/QuoteEndpoints.cs        # quote CRUD; GETs public, POST/DELETE use the policies
+├── Endpoints/QuoteEndpoints.cs        # list, my quotes, one, create, delete; the list and one quote are public
 ├── Endpoints/CollectionEndpoints.cs   # collections; owner from the token, every endpoint names a policy
 ├── Extensions/AuthExtensions.cs       # two JwtBearer schemes, policy scheme by iss, fallback + authorization policies
 src/QuotesProxy/
 ├── Program.cs                         # startup: ManagedIdentityCredential, HttpClient, options checks
-├── ProxyFunctions.cs                  # the six HTTP triggers and the token each one uses
+├── ProxyFunctions.cs                  # the fourteen HTTP triggers and the token each one uses
 ├── QuotesApiForwarder.cs              # gets the token, calls the API, passes the auth cookie, maps failures to 502/504
 ├── QuotesApiClientExtensions.cs       # registers the HTTP client; it stores no cookies
 ├── UpstreamToken.cs                   # which token a call sends: managed identity, signed-in user or none
@@ -819,6 +849,8 @@ tests/
 │   ├── TestDoubles/TestOutputLoggerProvider.cs # captures log lines, echoes them to xUnit output
 │   ├── Extensions/                    # resilience pipeline, options validators, infrastructure/telemetry wiring
 │   ├── Models/                        # QuoteTests, UserTests, RefreshTokenTests
+│   ├── Caching/                       # the list cache
+│   ├── Configuration/, Data/, Middleware/ # config order, options lifetimes, the EF model, 409 on a conflict
 │   ├── BackgroundJobs/                # the cleanup worker: draining, errors, retry, shutdown limit
 │   ├── Messaging/                     # outbox dispatcher and relay, publishers, handlers, repeated messages, dead-lettering
 │   ├── Repositories/                  # the delete and its outbox row are saved together
@@ -828,8 +860,11 @@ tests/
 │   ├── Infrastructure/                # QuotesApiFactory (+ Sqlite / SqlServer), SQL Server container fixture, TestAuth, AuthCookie, migrations test
 │   ├── Auth/                          # Entra path, 401/403, policies, refresh-token endpoints, EndpointPolicyGuardTests
 │   ├── Behavior/                      # cancellation, clock-stamped data
+│   ├── QuotesContractTests.cs, QuoteListCacheTests.cs, QuoteDeletedPublishingTests.cs
 │   ├── QuotesEndpointsTests.cs, AuthEndpointsTests.cs, CollectionsEndpointsTests.cs, IsolationTests.cs, TracingTests.cs, HealthEndpointTests.cs
 │   └── Sqlite/, SqlServer/            # run the abstract endpoint test classes on each database [Trait Db=...]
 └── Quotes.Tests.E2E/                  # read-only smoke tests against QUOTES_E2E_BASE_URL (skipped when unset)
 ops/docker-compose.otel.yml            # local Aspire dashboard (UI 18888, OTLP 4317/4318)
+ops/docker-compose.redis.yml           # local Redis for the list cache
+ops/loadtest/                          # k6 scripts and the seed for the cache measurements
 ```

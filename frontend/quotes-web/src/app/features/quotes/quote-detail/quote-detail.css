@@ -121,8 +121,19 @@
 .detail__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.75rem;
   margin-top: 1.5rem;
+}
+
+.detail__delete {
+  position: absolute;
+  top: 1.25rem;
+  right: 1rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: none;
 }
 
 .detail__danger {
@@ -135,31 +146,46 @@
   background: var(--color-error-bg);
 }
 
-.detail__confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  margin-top: 1rem;
+.detail__dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: none;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.3);
 }
 
-.detail__confirm p {
-  flex-basis: 100%;
+.detail__dialog::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.detail__dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.detail__dialog p {
   margin: 0;
-  font-weight: 600;
 }
 
-.detail__confirm [aria-disabled='true'] {
+.detail__dialog-actions {
+  justify-content: flex-end;
+}
+
+.detail__dialog [aria-disabled='true'] {
   cursor: progress;
   opacity: 0.6;
 }
 
-.detail__delete-error {
-  margin: 1rem 0 0;
+.detail__dialog .detail__delete-error {
+  margin-top: 1rem;
   color: var(--color-error);
   font-weight: 600;
 }
 
+.detail__delete svg,
 .detail__copy svg {
   fill: none;
   stroke: currentColor;
