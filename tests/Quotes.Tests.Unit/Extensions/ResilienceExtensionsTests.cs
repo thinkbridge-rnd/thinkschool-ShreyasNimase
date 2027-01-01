@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.RateLimiting;
 using Quotes.Tests.Unit.TestDoubles;
 using QuotesApi.Auth;
 using QuotesApi.Extensions;
@@ -84,6 +86,73 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task EntraBackchannel_SustainedFailure_OpensThenRecovers()
+    {
+        // Arrange: POST is not retried, so each call is exactly one attempt.
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Resilience:MinimumThroughput"] = "2",
+                ["Resilience:BreakDuration"] = "00:00:00.500",
+            })
+            .Build();
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+        var logs = new TestOutputLoggerProvider(output);
+        using var sp = BuildServices(handler, logs, config).BuildServiceProvider();
+        var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
+
+        // Act
+        using var firstFailure = await client.PostAsync(_metadataUrl, null);
+        using var secondFailure = await client.PostAsync(_metadataUrl, null);
+        var whileOpen = () => client.PostAsync(_metadataUrl, null);
+        await whileOpen.Should().ThrowAsync<BrokenCircuitException>();
+        var callsWhileOpen = handler.Calls;
+        await Task.Delay(TimeSpan.FromMilliseconds(700));
+        using var trial = await client.PostAsync(_metadataUrl, null);
+
+        // Assert
+        firstFailure.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        secondFailure.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        callsWhileOpen.Should().Be(2);
+        trial.StatusCode.Should().Be(HttpStatusCode.OK);
+        handler.Calls.Should().Be(3);
+        CircuitLogs(logs).Should().SatisfyRespectively(
+            opened => opened.Should().StartWith("Circuit opened"),
+            halfOpen => halfOpen.Should().StartWith("Circuit half-open"),
+            closed => closed.Should().StartWith("Circuit closed"));
+    }
+
+    [Fact]
+    public async Task EntraBackchannel_BulkheadFull_RejectsExtraCall()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Resilience:MaxConcurrentRequests"] = "1",
+                ["Resilience:QueueLimit"] = "0",
+            })
+            .Build();
+        var handler = new HeldHandler();
+        var logs = new TestOutputLoggerProvider(output);
+        using var sp = BuildServices(handler, logs, config).BuildServiceProvider();
+        var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
+        using var extraCallTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+
+        // Act
+        var heldCall = client.GetAsync(_metadataUrl);
+        await handler.Started.WaitAsync(TimeSpan.FromSeconds(1));
+        var extraCall = () => client.GetAsync(_metadataUrl, extraCallTimeout.Token);
+
+        // Assert
+        await extraCall.Should().ThrowAsync<RateLimiterRejectedException>();
+        handler.Calls.Should().Be(1);
+        handler.Release();
+        using var response = await heldCall;
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task EntraBearer_UsesResilientBackchannel()
     {
         // Arrange
@@ -104,11 +173,12 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         RetryWarnings(logs).Should().ContainSingle();
     }
 
-    private static ServiceCollection BuildServices(HttpMessageHandler handler, TestOutputLoggerProvider logs)
+    private static ServiceCollection BuildServices(
+        HttpMessageHandler handler, TestOutputLoggerProvider logs, IConfiguration? config = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(logs));
-        services.AddResilientHttpClients(_config);
+        services.AddResilientHttpClients(config ?? _config);
         services.AddHttpClient(ResilienceExtensions.EntraBackchannel)
             .ConfigurePrimaryHttpMessageHandler(() => handler);
         return services;
@@ -117,4 +187,27 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
     private static IEnumerable<string> RetryWarnings(TestOutputLoggerProvider logs) => logs.Entries
         .Where(e => e.Category == "QuotesApi.Resilience" && e.Level == LogLevel.Warning && e.Message.StartsWith("Retry "))
         .Select(e => e.Message);
+
+    private static IEnumerable<string> CircuitLogs(TestOutputLoggerProvider logs) => logs.Entries
+        .Where(e => e.Category == "QuotesApi.Resilience" && e.Message.StartsWith("Circuit "))
+        .Select(e => e.Message);
+
+    private sealed class HeldHandler : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public int Calls => _calls;
+        public Task Started => _started.Task;
+        public void Release() => _released.TrySetResult();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            _started.TrySetResult();
+            await _released.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
 }

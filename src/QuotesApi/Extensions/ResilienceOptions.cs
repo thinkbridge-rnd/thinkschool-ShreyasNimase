@@ -4,6 +4,8 @@ public sealed class ResilienceOptions
 {
     public const string SectionName = "Resilience";
 
+    public int MaxConcurrentRequests { get; init; } = 10;
+    public int QueueLimit { get; init; }
     public int MaxRetryAttempts { get; init; } = 3;
     public TimeSpan RetryBaseDelay { get; init; } = TimeSpan.FromSeconds(1);
     public double FailureRatio { get; init; } = 0.5;

@@ -1,0 +1,61 @@
+  Determining projects to restore...
+  Restored C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesProxy\QuotesProxy.csproj (in 2.14 sec).
+  Restored C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesApi\QuotesApi.csproj (in 2.23 sec).
+  Restored C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\tests\Quotes.Tests.Unit\Quotes.Tests.Unit.csproj (in 2.25 sec).
+  Determining projects to restore...
+  QuotesApi -> C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesApi\bin\Debug\net10.0\QuotesApi.dll
+  Restored C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesProxy\obj\Debug\net10.0\WorkerExtensions\WorkerExtensions.csproj (in 1.32 sec).
+  WorkerExtensions -> C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesProxy\obj\Debug\net10.0\WorkerExtensions\bin\Release\net8.0\Microsoft.Azure.Functions.Worker.Extensions.dll
+  QuotesProxy -> C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\src\QuotesProxy\bin\Debug\net10.0\QuotesProxy.dll
+  Quotes.Tests.Unit -> C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\tests\Quotes.Tests.Unit\bin\Debug\net10.0\Quotes.Tests.Unit.dll
+Test run for C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\tests\Quotes.Tests.Unit\bin\Debug\net10.0\Quotes.Tests.Unit.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+C:\Users\DELL\Desktop\thinkschool-ShreyasNimase\tests\Quotes.Tests.Unit\bin\Debug\net10.0\Quotes.Tests.Unit.dll
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.4+50e68bbb8b (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.64]   Discovering: Quotes.Tests.Unit
+[xUnit.net 00:00:00.82]   Discovered:  Quotes.Tests.Unit
+[xUnit.net 00:00:00.90]   Starting:    Quotes.Tests.Unit
+  Passed Quotes.Tests.Unit.Extensions.ResilienceExtensionsTests.EntraBackchannel_SustainedFailure_OpensThenRecovers [1 s]
+  Standard Output Messages:
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Sending HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Received HTTP response headers after 0.9686ms - 503
+ [Information] Polly: Execution attempt. Source: 'entra-oidc-default//Retry', Operation Key: '', Result: '503', Handled: 'False', Attempt: '0', Execution Time: 60.885ms
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: End processing HTTP request after 171.786ms - 503
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Sending HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Received HTTP response headers after 0.0109ms - 503
+ [Error] Polly: Resilience event occurred. EventName: 'OnCircuitOpened', Source: 'entra-oidc-default//CircuitBreaker', Operation Key: '', Result: '503'
+ [Error] QuotesApi.Resilience: Circuit opened for entra-oidc for 0.5s: HTTP 503
+ [Information] Polly: Execution attempt. Source: 'entra-oidc-default//Retry', Operation Key: '', Result: '503', Handled: 'False', Attempt: '0', Execution Time: 26.3071ms
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: End processing HTTP request after 26.6875ms - 503
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] Polly: Execution attempt. Source: 'entra-oidc-default//Retry', Operation Key: '', Result: 'The circuit is now open and is not allowing calls.', Handled: 'False', Attempt: '0', Execution Time: 1.1745ms
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Warning] Polly: Resilience event occurred. EventName: 'OnCircuitHalfOpened', Source: 'entra-oidc-default//CircuitBreaker', Operation Key: '', Result: ''
+ [Warning] QuotesApi.Resilience: Circuit half-open for entra-oidc: sending a trial call
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Sending HTTP request POST https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Received HTTP response headers after 0.0062ms - 200
+ [Information] Polly: Resilience event occurred. EventName: 'OnCircuitClosed', Source: 'entra-oidc-default//CircuitBreaker', Operation Key: '', Result: '200'
+ [Information] QuotesApi.Resilience: Circuit closed for entra-oidc
+ [Information] Polly: Execution attempt. Source: 'entra-oidc-default//Retry', Operation Key: '', Result: '200', Handled: 'False', Attempt: '0', Execution Time: 26.9374ms
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: End processing HTTP request after 32.7093ms - 200
+
+
+[xUnit.net 00:00:02.59]   Finished:    Quotes.Tests.Unit
+  Passed Quotes.Tests.Unit.Extensions.ResilienceExtensionsTests.EntraBackchannel_BulkheadFull_RejectsExtraCall [127 ms]
+  Standard Output Messages:
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request GET https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Sending HTTP request GET https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: Start processing HTTP request GET https://login.example.test/tenant/v2.0/.well-known/openid-configuration
+ [Error] Polly: Resilience event occurred. EventName: 'OnRateLimiterRejected', Source: 'entra-oidc-default//RateLimiter', Operation Key: '', Result: ''
+ [Information] System.Net.Http.HttpClient.entra-oidc.ClientHandler: Received HTTP response headers after 72.5256ms - 200
+ [Information] Polly: Execution attempt. Source: 'entra-oidc-default//Retry', Operation Key: '', Result: '200', Handled: 'False', Attempt: '0', Execution Time: 75.7592ms
+ [Information] System.Net.Http.HttpClient.entra-oidc.LogicalHandler: End processing HTTP request after 76.7363ms - 200
+
+
+
+Test Run Successful.
+Total tests: 2
+     Passed: 2
+ Total time: 4.7148 Seconds

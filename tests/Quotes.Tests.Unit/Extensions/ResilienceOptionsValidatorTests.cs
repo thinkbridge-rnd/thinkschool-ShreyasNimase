@@ -8,6 +8,8 @@ public class ResilienceOptionsValidatorTests
 
     public static TheoryData<ResilienceOptions, string> InvalidCases => new()
     {
+        { new ResilienceOptions { MaxConcurrentRequests = 0 }, "MaxConcurrentRequests" },
+        { new ResilienceOptions { QueueLimit = -1 }, "QueueLimit" },
         { new ResilienceOptions { MaxRetryAttempts = 0 }, "MaxRetryAttempts" },
         { new ResilienceOptions { RetryBaseDelay = TimeSpan.Zero }, "RetryBaseDelay" },
         { new ResilienceOptions { FailureRatio = 0 }, "FailureRatio" },

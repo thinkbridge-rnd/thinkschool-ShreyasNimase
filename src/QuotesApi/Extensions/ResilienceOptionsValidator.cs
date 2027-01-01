@@ -9,6 +9,10 @@ public sealed class ResilienceOptionsValidator : IValidateOptions<ResilienceOpti
     {
         var failures = new List<string>();
 
+        if (o.MaxConcurrentRequests < 1)
+            failures.Add("Resilience:MaxConcurrentRequests must be at least 1.");
+        if (o.QueueLimit < 0)
+            failures.Add("Resilience:QueueLimit must not be negative.");
         if (o.MaxRetryAttempts < 1)
             failures.Add("Resilience:MaxRetryAttempts must be at least 1.");
         if (o.RetryBaseDelay <= TimeSpan.Zero)
