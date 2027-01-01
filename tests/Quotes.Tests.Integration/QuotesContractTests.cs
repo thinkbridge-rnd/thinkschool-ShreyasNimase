@@ -30,7 +30,7 @@ public sealed class QuotesContractTests
     }
 
     [Fact]
-    public async Task GetAndPost_ExistingQuote_UseTheSameCamelCaseFields()
+    public async Task GetAndPost_ExistingQuote_UseCamelCaseFieldsAndOnlyDetailHasOwner()
     {
         // Arrange
         await using var factory = new SqliteQuotesApiFactory();
@@ -47,7 +47,8 @@ public sealed class QuotesContractTests
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         FieldNames(createdJson.RootElement).Should().Equal(_quoteFields);
         FieldNames(pageJson.RootElement[0]).Should().Equal(_quoteFields);
-        FieldNames(oneJson.RootElement).Should().Equal(_quoteFields);
+        FieldNames(oneJson.RootElement).Should().Equal([.. _quoteFields, "ownerId"]);
+        oneJson.RootElement.GetProperty("ownerId").GetGuid().Should().Be(user.Id);
     }
 
     [Theory]

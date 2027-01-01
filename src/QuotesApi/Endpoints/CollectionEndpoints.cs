@@ -50,6 +50,15 @@ public static class CollectionEndpoints
             return Results.Ok(new CollectionResponse(collection.Id, collection.Name, result));
         }).RequireAuthorization(Policies.CanReadOwnCollection);
 
+        group.MapDelete("/{id:int}", async (int id, ICollectionRepository repo, CancellationToken ct) =>
+        {
+            var collection = await repo.GetByIdAsync(id, ct);
+            if (collection is null) return Results.NotFound();
+
+            await repo.DeleteAsync(collection, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.CanEditOwnCollection);
+
         group.MapPost("/{id:int}/items", async (int id, AddItemRequest request,
             ICollectionRepository repo, IQuoteRepository quotes, IClock clock, CancellationToken ct) =>
         {

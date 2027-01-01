@@ -19,10 +19,7 @@ public static class QuoteEndpoints
             CancellationToken ct, string? search = null, int page = 1, int size = 10) =>
         {
             search = search?.Trim();
-            var errors = new Dictionary<string, string[]>();
-            if (page < 1) errors["page"] = ["page must be 1 or greater."];
-            if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
-            if (search?.Length > 100) errors["search"] = ["search must be 100 characters or fewer."];
+            var errors = ValidateList(search, page, size);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             // Search and deep pages are anonymous input, so they are not cached.
@@ -38,10 +35,25 @@ public static class QuoteEndpoints
             return Results.Ok(quotes.Select(QuoteResponse.From));
         }).AllowAnonymous();
 
+        // Not cached: the list cache is shared by every caller.
+        group.MapGet("/mine", async (IQuoteRepository repo, ClaimsPrincipal user, HttpResponse response,
+            CancellationToken ct, string? search = null, int page = 1, int size = 10) =>
+        {
+            if (user.UserId is not { } ownerId) return Results.Forbid();
+
+            search = search?.Trim();
+            var errors = ValidateList(search, page, size);
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            var (quotes, total) = await repo.GetPageByOwnerAsync(ownerId, search, page, size, ct);
+            response.Headers["X-Total-Count"] = total.ToString(CultureInfo.InvariantCulture);
+            return Results.Ok(quotes.Select(QuoteResponse.From));
+        }).RequireAuthorization();
+
         group.MapGet("/{id:int}", async (int id, IQuoteRepository repo, CancellationToken ct) =>
         {
             var quote = await repo.GetByIdAsync(id, ct);
-            return quote is null ? Results.NotFound() : Results.Ok(QuoteResponse.From(quote));
+            return quote is null ? Results.NotFound() : Results.Ok(QuoteDetailResponse.From(quote));
         }).AllowAnonymous();
 
         group.MapPost("/", async (CreateQuoteRequest request, IQuoteRepository repo,
@@ -74,5 +86,14 @@ public static class QuoteEndpoints
         }).RequireAuthorization(Policies.CanDeleteOwnQuote);
 
         return app;
+    }
+
+    private static Dictionary<string, string[]> ValidateList(string? search, int page, int size)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (page < 1) errors["page"] = ["page must be 1 or greater."];
+        if (size < 1 || size > 100) errors["size"] = ["size must be between 1 and 100."];
+        if (search?.Length > 100) errors["search"] = ["search must be 100 characters or fewer."];
+        return errors;
     }
 }
