@@ -138,9 +138,22 @@ Dev shortcuts: migrations at startup (so the app is `db_owner`), a seed user cre
 
 ### Live version
 
-Checked on 2027-01-01: the live API is the image deployed on 2026-12-29. It does not have the [outbox](#outbox), the
-[list cache](#cache), `ownerId` on a quote, `GET /api/quotes/mine`, `GET /api/collections` or `DELETE /api/collections/{id}`.
-A push to `main` deploys only the site and the proxy, so run `azd deploy` before merging a change that needs them.
+Last deployed on 2027-01-01, with the [outbox](#outbox), the [list cache](#cache) (memory only), My quotes and all collection
+endpoints. A push to `main` deploys only the site and the proxy, so run `azd deploy` before merging a change that needs a new
+endpoint.
+
+If the upload to the registry fails with `CONTAINER1001` and `RequestedRangeNotSatisfiable`, run it again with
+`$env:SDK_CONTAINER_REGISTRY_PARALLEL_UPLOAD = "false"`.
+
+**Roll back:** every deploy keeps its image in the registry, so point the app at the previous tag:
+
+```powershell
+$acr = az acr list -g rg-quotes-api-dev --query "[0].loginServer" -o tsv
+az containerapp update -n quotes-api -g rg-quotes-api-dev --image "$acr/thinkschool-shreyasnimase/quotes-api-quotes-api-dev:<previous tag>"
+```
+
+The database is not rolled back, so this is safe only while the newer migrations just add things. If the new site is already
+live, roll the site back first.
 
 ## Frontend on Azure (Static Web Apps + proxy Function)
 
@@ -527,7 +540,7 @@ Use Hangfire over a hosted service when a job must survive restarts, or needs re
 
 Optional. With `ServiceBus:Namespace` set, the [outbox](#outbox) relay publishes `QuoteDeleted` to the topic
 `quote-events` instead of using the in-memory queue. The deployed app sets it (since 2026-12-29); by default a local run
-does not. The outbox itself is not deployed yet, so the live app still publishes directly (see [Live version](#live-version)).
+does not.
 
 ```
 OutboxRelay -> topic quote-events

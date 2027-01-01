@@ -122,7 +122,7 @@ azd deploy      # pushes a new image to the existing app
 Browser -> Static Web App /api -> linked Function (managed identity) -> Quotes API
 ```
 
-Pushing to `main` deploys the site and the Function, not the API. When the site needs a new endpoint or the auth contract changes, deploy the API first. What the live API is missing today: [Live version](docs/quotes-api.md#live-version). Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
+Pushing to `main` deploys the site and the Function, not the API. When the site needs a new endpoint or the auth contract changes, deploy the API first. Last deploy and how to roll back: [Live version](docs/quotes-api.md#live-version). Site: <https://icy-sky-00749f000.5.azurestaticapps.net>
 (checks: [`verification.md`](submissions/day17/piece1-swa-deploy/verification.md)).
 How it works, settings and limits: [`docs/quotes-api.md`](docs/quotes-api.md#frontend-on-azure-static-web-apps--proxy-function).
 
