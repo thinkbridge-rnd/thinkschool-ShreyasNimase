@@ -93,12 +93,15 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Resilience:MinimumThroughput"] = "2",
-                ["Resilience:BreakDuration"] = "00:00:00.500",
+                ["Resilience:BreakDuration"] = "00:00:30",
             })
             .Build();
         var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
         var logs = new TestOutputLoggerProvider(output);
-        using var sp = BuildServices(handler, logs, config).BuildServiceProvider();
+        var time = new ManualTimeProvider();
+        var services = BuildServices(handler, logs, config);
+        services.AddSingleton<TimeProvider>(time);
+        using var sp = services.BuildServiceProvider();
         var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient(ResilienceExtensions.EntraBackchannel);
 
         // Act
@@ -107,7 +110,7 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
         var whileOpen = () => client.PostAsync(_metadataUrl, null);
         await whileOpen.Should().ThrowAsync<BrokenCircuitException>();
         var callsWhileOpen = handler.Calls;
-        await Task.Delay(TimeSpan.FromMilliseconds(700));
+        time.Advance(TimeSpan.FromSeconds(31));
         using var trial = await client.PostAsync(_metadataUrl, null);
 
         // Assert
@@ -191,6 +194,14 @@ public class ResilienceExtensionsTests(ITestOutputHelper output)
     private static IEnumerable<string> CircuitLogs(TestOutputLoggerProvider logs) => logs.Entries
         .Where(e => e.Category == "QuotesApi.Resilience" && e.Message.StartsWith("Circuit "))
         .Select(e => e.Message);
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
 
     private sealed class HeldHandler : HttpMessageHandler
     {
