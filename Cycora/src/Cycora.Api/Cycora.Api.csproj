@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="../Cycora.Infrastructure/Cycora.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

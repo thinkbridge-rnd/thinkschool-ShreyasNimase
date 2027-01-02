@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Cycora.Api/Cycora.Api.csproj" />
+    <Project Path="src/Cycora.Application/Cycora.Application.csproj" />
+    <Project Path="src/Cycora.Domain/Cycora.Domain.csproj" />
+    <Project Path="src/Cycora.Infrastructure/Cycora.Infrastructure.csproj" />
+    <Project Path="src/Cycora.Worker/Cycora.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Cycora.Tests/Cycora.Tests.csproj" />
+  </Folder>
+</Solution>
