@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Cycora.Application/Cycora.Application.csproj" />
+  </ItemGroup>
+
+</Project>

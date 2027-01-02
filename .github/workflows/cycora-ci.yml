@@ -1,0 +1,34 @@
+name: cycora-ci
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "Cycora/**"
+      - "global.json"
+      - ".github/workflows/cycora-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cycora/**"
+      - "global.json"
+      - ".github/workflows/cycora-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        run: dotnet build Cycora/Cycora.slnx
+
+      - name: Test
+        run: dotnet test Cycora/Cycora.slnx --no-build
